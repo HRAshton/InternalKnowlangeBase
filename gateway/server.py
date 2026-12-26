@@ -8,7 +8,7 @@ import uvicorn
 from fastmcp import FastMCP
 from starlette.responses import PlainTextResponse
 
-from .policy import authorized, load_token, workflow_text, template_text
+from .policy import authorized, load_configured_token, workflow_text, template_text
 from .context_store import Store, dumps, bounded
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -116,7 +116,7 @@ class BearerGate:
         return await self.app(scope,receive,send)
 
 def main():
-    token=load_token(os.environ["KB_TOKEN_FILE"])
+    token=load_configured_token()
     db()
     app=BearerGate(mcp.http_app(path="/mcp",transport="streamable-http"),token)
     uvicorn.run(app,host="0.0.0.0",port=8080,access_log=False,proxy_headers=False,log_level="warning")

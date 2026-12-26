@@ -1,5 +1,4 @@
 """One authenticated MCP endpoint: immutable workflow tools + Basic Memory proxy."""
-import os
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
@@ -10,7 +9,7 @@ from fastmcp.exceptions import ToolError
 from fastmcp.server.middleware import Middleware
 from starlette.responses import PlainTextResponse
 
-from .policy import (authorized, load_token, workflow_text, template_text,
+from .policy import (authorized, load_configured_token, workflow_text, template_text,
                      ALLOWED_TOOLS, check_tool_call)
 
 ROOT = Path(__file__).resolve().parents[1] / "legacy"
@@ -79,7 +78,7 @@ class BearerGate:
         return await self.app(scope, receive, send)
 
 def main():
-    token = load_token(os.environ["KB_TOKEN_FILE"])
+    token = load_configured_token()
     app = BearerGate(mcp.http_app(path="/mcp", transport="streamable-http"), token)
     uvicorn.run(app, host="0.0.0.0", port=8080, access_log=False,
                 proxy_headers=False, log_level="warning")

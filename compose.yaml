@@ -4,9 +4,8 @@ services:
       context: .
       dockerfile: gateway/Dockerfile
     environment:
-      KB_TOKEN_FILE: /run/secrets/mcp_token
+      KB_TOKEN: "${KB_TOKEN:-}"
       KB_DB_PATH: /data/context.sqlite3
-    secrets: [mcp_token]
     ports: ["127.0.0.1:8765:8080"]
     volumes: ["context-state:/data"]
     networks: [frontend]
@@ -39,8 +38,7 @@ services:
       dockerfile: gateway/Dockerfile
     command: ["python","-m","gateway.legacy_server"]
     environment:
-      KB_TOKEN_FILE: /run/secrets/mcp_token
-    secrets: [mcp_token]
+      KB_TOKEN: "${KB_TOKEN:-}"
     depends_on: [memory]
     ports: ["127.0.0.1:8766:8080"]
     networks: [backend, frontend]
@@ -49,9 +47,6 @@ services:
     cap_drop: [ALL]
     read_only: true
     tmpfs: ["/tmp"]
-secrets:
-  mcp_token:
-    file: ./secrets/mcp_token
 volumes:
   context-state:
   notes:

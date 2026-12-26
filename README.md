@@ -10,14 +10,13 @@ Use an approved internal network/storage compartment with identical data-access 
 git clone https://github.com/HRAshton/InternalKnowlangeBase.git
 cd InternalKnowlangeBase
 git switch feature/agent-memory-mvp
-mkdir -p secrets
-chmod 700 secrets
-(umask 077; openssl rand -hex 32 > secrets/mcp_token)
-sudo setfacl -m u:10001:r secrets/mcp_token
+export KB_TOKEN="$(openssl rand -hex 32)"
 docker compose up -d --build
 ```
 
-Bind is loopback only: http://127.0.0.1:8765/mcp. Publish via approved TLS reverse proxy. The default Docker volume holds the SQLite database, FTS index, record revisions, discovery queue and investigation sessions. See [deployment](docs/deployment.md). Token file must be readable by the mapped container UID, not world-readable.
+Bind is loopback only: http://127.0.0.1:8765/mcp. Publish via approved TLS reverse proxy. The default Docker volume holds the SQLite database, FTS index, record revisions, discovery queue and investigation sessions. See [deployment](docs/deployment.md). Keep the generated token in an approved secret store for reuse by clients and future deployments. Do not print it or commit it.
+
+The default Compose configuration passes `KB_TOKEN` from the shell or a local ignored `.env` (see `.env.example`). Both gateways also support `KB_TOKEN_FILE`. Use the optional `compose.secrets.yaml` override for mounted secret-file mode; see [deployment](docs/deployment.md). Missing or invalid token prevents startup.
 
 Generic host configuration (adapt transport/auth syntax to your host):
 ```json
