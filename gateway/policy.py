@@ -25,10 +25,10 @@ def authorized(headers: list[tuple[bytes, bytes]], token: bytes) -> bool:
     values = [v for k, v in headers if k.lower() == b"authorization"]
     return len(values) == 1 and hmac.compare_digest(values[0], b"Bearer " + token)
 
-def workflow_text(root: Path, name: str) -> str:
+def workflow_text(root: Path, name: str, include_policy: bool = True) -> str:
     if name not in WORKFLOWS:
         raise ValueError("Unknown workflow: choose " + ", ".join(WORKFLOWS))
-    return (root / "AGENTS.md").read_text() + "\n\n" + (
+    return ((root / "AGENTS.md").read_text() + "\n\n" if include_policy else "") + (
         root / "skills" / WORKFLOWS[name] / "SKILL.md"
     ).read_text()
 

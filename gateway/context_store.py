@@ -353,6 +353,17 @@ class Store:
             groups=[]
             for kind in ("repository","run","finding","pr","ticket"):
                 groups.append(self._candidates(db,symptoms,ticket,kind,"",60))
+            # Traverse one additional hop through a few high-ranking historical
+            # entities to recover repos whose names do not match the symptoms.
+            known = {r["id"] for r in groups[0]}
+            related = []
+            for group in groups[1:]:
+                for seed in group[:3]:
+                    for repo in self._candidates(db,"",seed["id"],"repository","",5):
+                        if repo["id"] not in known:
+                            known.add(repo["id"])
+                            related.append(repo)
+            groups[0] = (groups[0][:5] + related[:10] + groups[0][5:])[:60]
             # Diverse retrieval: interleave types, favor exact/linked and ranked entries
             rows=[]
             for i in range(max(map(len,groups),default=0)):
