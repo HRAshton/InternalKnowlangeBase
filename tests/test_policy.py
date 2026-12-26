@@ -1,0 +1,49 @@
+import tempfile
+import unittest
+from pathlib import Path
+from uuid import uuid4
+from gateway.policy import authorized, load_token, template_text, workflow_text, validate_receipt, WORKFLOWS, TEMPLATES
+
+ROOT = Path(__file__).resolve().parents[1]
+
+class PolicyTests(unittest.TestCase):
+    def test_auth(self):
+        token = b"a" * 64
+        self.assertTrue(authorized([(b"authorization", b"Bearer " + token)], token))
+        self.assertFalse(authorized([], token))
+        self.assertFalse(authorized([(b"authorization", b"Bearer wrong")], token))
+        self.assertFalse(authorized([(b"authorization", b"Bearer " + token)] * 2, token))
+
+    def test_token(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "token"
+            p.write_bytes(b"a" * 64 + b"\n")
+            self.assertEqual(load_token(str(p)), b"a" * 64)
+            p.write_bytes(b"short")
+            with self.assertRaises(ValueError):
+                load_token(str(p))
+
+    def test_workflows_and_templates(self):
+        for key in WORKFLOWS:
+            self.assertIn("read-only", workflow_text(ROOT, key))
+        for key in TEMPLATES:
+            self.assertIn("title:", template_text(ROOT, key))
+        with self.assertRaises(ValueError):
+            workflow_text(ROOT, "../../secrets")
+        with self.assertRaises(ValueError):
+            template_text(ROOT, "../AGENTS")
+
+    def test_receipt(self):
+        uid = str(uuid4())
+        receipt = dict(run_id=uid, ticket="demo/DEMO-1", outcome="partial",
+                       summary="Test", evidence=[], limitations=["blocked"],
+                       finding_refs=[], rejected_hypotheses=[])
+        validate_receipt(receipt, uid, "demo/DEMO-1")
+        for mutation in ({"run_id": str(uuid4())}, {"ticket": "wrong"},
+                         {"limitations": []}, {"outcome": "complete"},
+                         {"finding_refs": None}):
+            with self.assertRaises(ValueError):
+                validate_receipt(receipt | mutation, uid, "demo/DEMO-1")
+
+if __name__ == "__main__":
+    unittest.main()
