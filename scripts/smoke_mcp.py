@@ -92,13 +92,19 @@ def main():
     args = parser.parse_args()
     token = os.environ["KB_TOKEN"]
     wait_for_auth()
-    try:
-        Client("0" * 64 if token != "0" * 64 else "1" * 64).initialize()
-    except HTTPError as error:
-        if error.code != 401:
-            raise
-    else:
-        raise RuntimeError("Invalid bearer token accepted")
+    invalid_tokens = ["0" * 64 if token != "0" * 64 else "1" * 64]
+    previous = os.environ.get("KB_PREVIOUS_TOKEN")
+    if previous is not None:
+        assert previous != token, "Rotation test requires a different previous token"
+        invalid_tokens.append(previous)
+    for invalid in invalid_tokens:
+        try:
+            Client(invalid).initialize()
+        except HTTPError as error:
+            if error.code != 401:
+                raise
+        else:
+            raise RuntimeError("Invalid or previous bearer token accepted")
     c = Client(token)
     c.initialize()
     tools = {tool["name"] for tool in c.send("tools/list")["tools"]}

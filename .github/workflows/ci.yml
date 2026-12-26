@@ -32,29 +32,44 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Build image without a token
+        run: |
+          env -u KB_TOKEN -u KB_TOKEN_FILE docker compose build gateway
       - name: Generate ephemeral synthetic token
         shell: bash
         run: |
           token="$(openssl rand -hex 32)"
           echo "::add-mask::$token"
           echo "KB_TOKEN=$token" >> "$GITHUB_ENV"
-      - name: Build and start gateway using environment token
+      - name: Start prebuilt gateway using runtime environment token
         run: |
           docker compose config --quiet
-          docker compose up -d --build gateway
+          docker compose up -d --no-build gateway
       - name: Authenticate and exercise live MCP
         run: python scripts/smoke_mcp.py --seed
       - name: Restart and verify persistence
         run: |
           docker compose restart gateway
           python scripts/smoke_mcp.py --verify
+      - name: Rotate runtime token without rebuilding
+        shell: bash
+        run: |
+          image_before="$(docker inspect --format '{{.Image}}' "$(docker compose ps -q gateway)")"
+          export KB_PREVIOUS_TOKEN="$KB_TOKEN"
+          export KB_TOKEN="$(openssl rand -hex 32)"
+          echo "::add-mask::$KB_TOKEN"
+          docker compose up -d --no-build --force-recreate gateway
+          image_after="$(docker inspect --format '{{.Image}}' "$(docker compose ps -q gateway)")"
+          test "$image_before" = "$image_after"
+          python scripts/smoke_mcp.py --verify
+          echo "KB_TOKEN=$KB_TOKEN" >> "$GITHUB_ENV"
       - name: Switch to mounted token file
         run: |
           mkdir -m 700 -p secrets
           (umask 077; printf '%s\n' "$KB_TOKEN" > secrets/mcp_token)
           sudo setfacl -m u:10001:r secrets/mcp_token
           docker compose -f compose.yaml -f compose.secrets.yaml config --quiet
-          docker compose -f compose.yaml -f compose.secrets.yaml up -d --force-recreate gateway
+          docker compose -f compose.yaml -f compose.secrets.yaml up -d --no-build --force-recreate gateway
           python scripts/smoke_mcp.py --verify
       - name: Reject missing token at startup
         run: |
