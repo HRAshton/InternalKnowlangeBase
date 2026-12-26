@@ -1,0 +1,10 @@
+**
+!gateway/
+!gateway/server.py
+!gateway/policy.py
+!gateway/requirements.txt
+!AGENTS.md
+!skills/
+!skills/**/SKILL.md
+!templates/
+!templates/*.md
