@@ -1,0 +1,19 @@
+name: Context engine tests
+on:
+  push:
+    branches: [main, "feature/**"]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile Python
+        run: python3 -m compileall -q gateway tests scripts
+      - name: Offline regression tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Synthetic retrieval payload benchmark
+        run: python3 scripts/benchmark_context.py
