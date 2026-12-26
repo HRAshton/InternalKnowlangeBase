@@ -1,0 +1,45 @@
+services:
+  memory:
+    image: ghcr.io/basicmachines-co/basic-memory:0.24.1
+    command: ["basic-memory", "mcp", "--transport", "streamable-http", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      BASIC_MEMORY_HOME: /home/appuser/.basic-memory
+      BASIC_MEMORY_PROJECT_ROOT: /app/data
+      BASIC_MEMORY_DEFAULT_PROJECT: main
+      BASIC_MEMORY_MCP_PROJECT: main
+      BASIC_MEMORY_AUTO_UPDATE: "false"
+      BASIC_MEMORY_ENABLE_POSIX_TOOLS: "false"
+      FASTMCP_HTTP_ALLOWED_HOSTS: '["memory:8000","localhost:8000","127.0.0.1:8000"]'
+    volumes:
+      - notes:/app/data
+      - memory-state:/home/appuser/.basic-memory
+    networks: [backend]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+  gateway:
+    build:
+      context: .
+      dockerfile: gateway/Dockerfile
+    environment:
+      KB_TOKEN_FILE: /run/secrets/mcp_token
+    secrets: [mcp_token]
+    depends_on: [memory]
+    ports:
+      - "127.0.0.1:8765:8080"
+    networks: [backend, frontend]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: ["/tmp"]
+secrets:
+  mcp_token:
+    file: ./secrets/mcp_token
+volumes:
+  notes:
+  memory-state:
+networks:
+  backend:
+    internal: true
+  frontend:

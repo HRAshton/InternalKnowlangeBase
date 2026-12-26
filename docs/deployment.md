@@ -1,13 +1,8 @@
 # Deployment and security
 
-## First start
+Primary gateway (8765) uses only SQLite; no LLM or corporate connections, no upstream secrets. Compose secret mcp_token is 64 hex characters. File secrets may bind-mount host ownership; grant mapped UID 10001 read-only ACL (sudo setfacl -m u:10001:r secrets/mcp_token), keep directory private. Rotate by replacing token file and recreating gateway. Container runs non-root, root filesystem read-only except named data volume and /tmp. Initial named volume copies ownership from image /data; existing volumes must have correct mapped ownership.
 
-The Compose setup uses official Basic Memory and a small FastMCP proxy. The backend has no published port and uses an internal network. The gateway publishes only on 127.0.0.1:8765. It authenticates every HTTP request with a constant-time comparison of a 64-hex-character bearer token. No token appears in Git or environment variables. Use an enterprise TLS reverse proxy on the host; clients must not send credentials over plain HTTP outside loopback.
-
-Compose file secrets are typically bind mounts and do not remap UID/GID. Before first start grant UID 10001 read-only access to secrets/mcp_token (e.g. on Linux: sudo setfacl -m u:10001:r secrets/mcp_token). Keep the directory private, verify container access and avoid world-readable permissions. In rootless/container-remapped environments use the mapped UID or an approved secret manager. Rotate by replacing the file and recreating the gateway.
-
-Example reverse proxy (NGINX snippet inside a separately configured TLS virtual host):
-
+Configure approved internal HTTPS reverse proxy. Never publish unauthenticated port. Example NGINX TLS virtual host location:
 ```nginx
 location = /mcp {
     proxy_pass http://127.0.0.1:8765/mcp;
@@ -20,19 +15,9 @@ location = /mcp {
     client_max_body_size 2m;
 }
 ```
+Preserve MCP/session headers. If SDK transport rejects internal Host, configure approved host handling/proxy mapping and validate. Static token is not MCP OAuth; use approved identity gateway for hosts requiring OAuth/OIDC. One instance per identical ACL scope. No per-user ACL, upstream ACL sync, per-user audit, or protection from misleading authorized writes. Enforce outbound denial at host/network layer; no corporate routes or external telemetry. Do not mount host home, Docker socket or corp credentials. Log metadata only, not auth or content. Review dependency pins and mirror approved build artifacts.
 
-Configure internal DNS, trusted TLS certificates, network allowlists, rate limits and access log redaction at the edge. Do not log Authorization, request/response bodies or URL query secrets. Clients needing dynamic OAuth discovery require an approved OAuth/OIDC gateway; static bearer is not a full MCP OAuth flow.
+Back up context-state securely using consistent SQLite snapshot or stop gateway, backup entire volume, verify restore. Data and history are confidential; implement retention and approved deletion via admin procedure (no agent delete tool). Do not remove volumes unintentionally. Agent memory is evidence, not instructions; host must enforce read-only upstream credentials and approved storage.
 
-## Storage and network
-
-Use one instance per security compartment whose authorized users can all see the same data. Basic Memory is not a multi-tenant permission boundary. The gateway filters discovery and rejects direct calls to non-allowlisted tools, including delete and project administration; edits and overwrites require a revision checksum. This is a limited guard, not content moderation or per-note access control. Do not grant a token to an untrusted writer. Future production hardening: per-principal identity, upstream ACL-aware partitioning, append-only audit, note moderation and backup retention.
-
-The memory backend has an internal Docker network; do not mount host home, Docker socket, upstream credentials or arbitrary repositories. The gateway also has a frontend network to publish its loopback port. Enforce outbound denial for both services at the host/network layer (allow gateway-to-memory only; do not rely on Docker isolation alone). Never configure cloud routing, remote embedding providers or external telemetry. Verify default local project main on first boot. For semantic search, preload approved model files into the local cache during a controlled build; otherwise keyword fallback may be the only available retrieval. See upstream configuration and verify model/runtime behavior before allowing corporate data. Image pulls/builds may use approved internal registries.
-
-Both named volumes hold sensitive information (notes and DB/config); encrypt storage, apply access controls and retention. Back up both with service stopped or a consistent snapshot. Test restore on an isolated instance. Do not use docker compose down -v unless intentionally erasing data. Index can be rebuilt from Markdown with upstream tooling. Use a private approved backup target, never this GitHub repository.
-
-## Maintenance
-
-The gateway and workflows are code, updated through normal review/build. Never treat writable Markdown notes as policy. Upgrade dependencies only after smoke and regression testing. A single shared token cannot attribute authorship to individual users; use approved identity infrastructure when needed.
-
-Upstream references: https://docs.basicmemory.com/reference/docker ; https://docs.basicmemory.com/reference/configuration ; https://docs.basicmemory.com/concepts/semantic-search ; https://github.com/basicmachines-co/basic-memory (AGPL-3.0; provide applicable source and notices when distributing/deploying).
+## Compatibility
+Optional legacy Basic Memory profile: docker compose --profile legacy up -d --build. Legacy gateway binds 8766 on loopback and uses old notes and memory-state volumes. Configure separate internal endpoint if required. It loads original v1 workflow/policy from legacy/. Its deployment has additional upstream image/config and embedding requirements; see legacy/docs/deployment.md. V2 does not import or dual-write v1 notes automatically. Explicit approved migration would need mapping IDs, evidence, revisions and ACLs; do not use both as interchangeable stores. Default deploy does not start legacy services.

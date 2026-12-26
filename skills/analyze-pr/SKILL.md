@@ -1,6 +1,6 @@
 ---
 name: analyze-pr
-description: Analyze linked pull requests and reuse only matching prior revisions.
+description: Reuse prior PR analyses only for matching reviewed revisions.
 ---
 # Analyze PR
-Get repository identity, PR ID, live state, head/base SHA or equivalent diff identity, related tickets and available changes/comments through Bitbucket MCP. Look up exact prior review by repo + PR + revision. A new revision requires reanalysis; lack of revision means no reusable revision-level claim. Review changed areas, rationale, relation to ticket, plausible side effects, contradictory evidence and unreviewed scope. Record analysis_status (complete/partial/failed/skipped), upstream PR state and fix_validation (not_tested/static_only/verified/failed/unknown) separately. Store revision note or, if no revision known, limitation in run. Never publish comments or change the PR.
+Get live repository ID, PR number, head/base SHA, state and available diff/comments. Observe repository ID if discovered. Search exact pr:<instance>/<workspace>/<repo>/<number>@<head> (use anchor); expand only matching review. New head/base/diff identity requires reanalysis; preserve old review. Store upstream state, analysis_status (complete/partial/failed/skipped), fix_validation (not_tested/static_only/verified/failed/unknown) separately in digest/body, evidence and reviewed revision. Include unreviewed scope. If no head, record limitation in investigation rather than fabricate a verified revision. Never publish PR comments or edit source.

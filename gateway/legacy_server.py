@@ -13,7 +13,7 @@ from starlette.responses import PlainTextResponse
 from .policy import (authorized, load_token, workflow_text, template_text,
                      ALLOWED_TOOLS, check_tool_call)
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[1] / "legacy"
 Workflow = Literal["bootstrap", "discover", "investigate", "analyze-pr", "consolidate", "refresh"]
 NoteKind = Literal["repository", "ticket", "pr", "finding", "run", "inventory"]
 

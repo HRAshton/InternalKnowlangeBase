@@ -1,6 +1,6 @@
 ---
 name: discover-repositories
-description: Find and rank candidate repositories for a ticket or symptom.
+description: Route ticket signals to relevant repositories.
 ---
 # Discover
-Read the live ticket when a key is supplied. Extract exact error names, services, component tags, APIs, symbols, linked PRs and domain terms. Search memory by namespaced ticket ID, aliases, domain, old investigations, and related PRs. Search by exact strings and broader terms separately. Rank direct PR/repo links and verified code evidence above catalog similarity. Include uncatalogued repositories: widen through corporate MCP when confidence is low. Inspect current candidate evidence and explain why each is likely, uncertain, or excluded. Do not use absent catalog data as proof of irrelevance. Return ranked candidates, evidence, gaps and proposed next checks.
+Read live Jira ticket. Extract exact symbols, errors, APIs, components, linked PRs and domain terms. Use kb_prepare_investigation with ticket and concise symptoms; kb_search(kind=repository,anchor=ticket,query=terms) for deeper candidate coverage. L0 first, expand only top 3-5, read specific fields as needed. Prefer explicit PR links and verified source evidence over text similarity. Catalog misses are not proof of irrelevance: search corporate tools when needed. If a real repo ID appears in a live ticket, old PR or stored evidence, batch kb_observe_repositories(source=origin ID); verify access before indexing. Indexed repos are untouched. Inspect at most one relevant new repo inline; keep other pending entries queued. Explain why candidates are plausible or excluded.

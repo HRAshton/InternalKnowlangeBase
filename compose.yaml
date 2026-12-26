@@ -1,7 +1,24 @@
 services:
+  gateway:
+    build:
+      context: .
+      dockerfile: gateway/Dockerfile
+    environment:
+      KB_TOKEN_FILE: /run/secrets/mcp_token
+      KB_DB_PATH: /data/context.sqlite3
+    secrets: [mcp_token]
+    ports: ["127.0.0.1:8765:8080"]
+    volumes: ["context-state:/data"]
+    networks: [frontend]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: ["/tmp"]
   memory:
+    profiles: ["legacy"]
     image: ghcr.io/basicmachines-co/basic-memory:0.24.1
-    command: ["basic-memory", "mcp", "--transport", "streamable-http", "--host", "0.0.0.0", "--port", "8000"]
+    command: ["basic-memory","mcp","--transport","streamable-http","--host","0.0.0.0","--port","8000"]
     environment:
       BASIC_MEMORY_HOME: /home/appuser/.basic-memory
       BASIC_MEMORY_PROJECT_ROOT: /app/data
@@ -10,23 +27,22 @@ services:
       BASIC_MEMORY_AUTO_UPDATE: "false"
       BASIC_MEMORY_ENABLE_POSIX_TOOLS: "false"
       FASTMCP_HTTP_ALLOWED_HOSTS: '["memory:8000","localhost:8000","127.0.0.1:8000"]'
-    volumes:
-      - notes:/app/data
-      - memory-state:/home/appuser/.basic-memory
+    volumes: ["notes:/app/data","memory-state:/home/appuser/.basic-memory"]
     networks: [backend]
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
-  gateway:
+  legacy-gateway:
+    profiles: ["legacy"]
     build:
       context: .
       dockerfile: gateway/Dockerfile
+    command: ["python","-m","gateway.legacy_server"]
     environment:
       KB_TOKEN_FILE: /run/secrets/mcp_token
     secrets: [mcp_token]
     depends_on: [memory]
-    ports:
-      - "127.0.0.1:8765:8080"
+    ports: ["127.0.0.1:8766:8080"]
     networks: [backend, frontend]
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
@@ -37,9 +53,10 @@ secrets:
   mcp_token:
     file: ./secrets/mcp_token
 volumes:
+  context-state:
   notes:
   memory-state:
 networks:
+  frontend:
   backend:
     internal: true
-  frontend:

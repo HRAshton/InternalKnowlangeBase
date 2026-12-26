@@ -91,7 +91,7 @@ def page(items, budget, offset=0, limit=20, **extra):
     return bounded(result, budget)
 
 def valid_id(value, kind=None):
-    if not isinstance(value, str) or not ID_RE.fullmatch(value):
+    if not isinstance(value, str) or len(value)>185 or not ID_RE.fullmatch(value):
         raise ValueError("Invalid namespaced record ID")
     if kind and not value.startswith(PREFIX[kind] + ":"):
         raise ValueError("ID prefix does not match kind")
@@ -263,11 +263,11 @@ class Store:
                 updates.append(self._put(db,run))
                 db.execute("UPDATE sessions SET finalized=1,revision=revision+1,commit_hash=?,updated_at=? WHERE id=?",
                            (request_hash,now(),session_id))
-            return {"ok":True,"updated":updates,**({"run_id":"run:"+session_id} if session else {})}
+            return {"ok":True,"updated_count":len(prepared),"revisions":[r["revision"] for r in updates[:len(prepared)]],**({"run_id":"run:"+session_id} if session else {})}
 
     def observe(self, repositories, source):
         """Queue exact discovered IDs, never replace indexed profiles."""
-        valid_id(source)
+        if source: valid_id(source)
         repos = [valid_id(v,"repository") for v in strings(repositories,50,185,"repositories")]
         counts = dict(new=0,known=0,pending=0)
         new_ids=[]
@@ -276,15 +276,16 @@ class Store:
                 current=self._get(db,rid)
                 if current is None:
                     self._put(db,validate_record(dict(id=rid,kind="repository",status="pending",
-                        summary="Discovered repository; profile pending",refs=[source],
-                        evidence=[source],expected_revision=0)))
+                        summary="Discovered repository; profile pending",refs=[source] if source else [],
+                        evidence=[source] if source else [],expected_revision=0)))
                     new_ids.append(rid)
                     counts["new"]+=1
                 else:
                     counts["known"]+=1
                     if current["status"] != "indexed":
                         counts["pending"]+=1
-                db.execute("INSERT OR IGNORE INTO discoveries VALUES (?,?)",(rid,source))
+                if source:
+                    db.execute("INSERT OR IGNORE INTO discoveries VALUES (?,?)",(rid,source))
         # Return counts and at most two IDs; remaining items are queryable in queue.
         return dict(counts, suggested=new_ids[:2], more_new=max(0,len(new_ids)-2))
 
@@ -332,6 +333,7 @@ class Store:
                     if kind not in KINDS: raise ValueError("Unknown kind")
                     clauses.append("kind=?");args.append(kind)
                 if status:
+                    if status not in set().union(*STATUSES.values()): raise ValueError("Unknown status")
                     clauses.append("status=?");args.append(status)
                 where=" WHERE "+" AND ".join(clauses) if clauses else ""
                 if offset < 0 or not 1 <= limit <=100: raise ValueError("Invalid page")
@@ -432,5 +434,6 @@ class Store:
 
     def stats(self):
         with self.connection() as db:
-            rows=db.execute("SELECT kind,status,count(*) AS count FROM records GROUP BY kind,status")
-            return {"records":[dict(r) for r in rows]}
+            kinds={r[0]:r[1] for r in db.execute("SELECT kind,count(*) FROM records GROUP BY kind")}
+            repos={r[0]:r[1] for r in db.execute("SELECT status,count(*) FROM records WHERE kind='repository' GROUP BY status")}
+            return {"counts":kinds,"repository_status":repos}
