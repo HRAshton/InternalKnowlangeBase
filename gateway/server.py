@@ -31,7 +31,7 @@ def db():
 def kb_start() -> str:
     """Compact operating contract, schema version and catalog coverage."""
     return dumps({"schema":2,"budget":"max_tokens is conservative ASCII JSON bytes, not exact tokens",
-        "policy":"Approved derived data only; no corporate writes or direct access. Reverify live evidence.",
+        "policy":(ROOT / "AGENTS.md").read_text(),
         "bootstrap":"Get bootstrap skill; enumerate all repositories in batches; observe then profile every accessible one.",
         "investigate":"Get investigate skill; read live Jira; prepare; expand selectively; checkpoint; commit receipt.",
         "stats":db().stats()})
@@ -39,7 +39,7 @@ def kb_start() -> str:
 @mcp.tool
 def kb_get_workflow(workflow: Workflow="investigate") -> str:
     """Load only one short trusted workflow, not all skills or historical notes."""
-    return workflow_text(ROOT,workflow)
+    return workflow_text(ROOT,workflow,include_policy=False)
 
 @mcp.tool
 def kb_get_template(kind: NoteKind) -> str:
@@ -68,7 +68,7 @@ def kb_read(record_id: str,offset: int=0,max_tokens: int=4000,revision: int=0,fi
     return dumps(db().read(record_id,offset,max_tokens,revision,field))
 
 @mcp.tool
-def kb_observe_repositories(repositories: list[str],source: str="" -> str:
+def kb_observe_repositories(repositories: list[str],source: str="") -> str:
     """Queue up to 50 exact repo IDs; source is ticket/PR/repo ID, empty only for initial enumeration. Never overwrite profiles."""
     return dumps(db().observe(repositories,source))
 
@@ -101,7 +101,7 @@ def kb_commit(records: list[dict],session_id: str="",expected_session_revision: 
 
 @mcp.prompt
 def engineering_workflow(workflow: Workflow="investigate") -> str:
-    return workflow_text(ROOT,workflow)
+    return workflow_text(ROOT,workflow,include_policy=False)
 
 class BearerGate:
     def __init__(self,app,token):

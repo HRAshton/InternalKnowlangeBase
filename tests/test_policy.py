@@ -27,7 +27,7 @@ class PolicyTests(unittest.TestCase):
         for key in WORKFLOWS:
             self.assertIn("read-only", workflow_text(ROOT, key))
         for key in TEMPLATES:
-            self.assertIn("title:", template_text(ROOT, key))
+            self.assertIn("```json", template_text(ROOT, key))
         with self.assertRaises(ValueError):
             workflow_text(ROOT, "../../secrets")
         with self.assertRaises(ValueError):
