@@ -1,19 +1,72 @@
-name: Context engine tests
+name: Context engine CI
 on:
   push:
     branches: [main, "feature/**"]
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   offline:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Compile Python
-        run: python3 -m compileall -q gateway tests scripts
+        run: python -m compileall -q gateway tests scripts
       - name: Offline regression tests
-        run: python3 -m unittest discover -s tests -v
+        run: python -m unittest discover -s tests -v
       - name: Synthetic retrieval payload benchmark
-        run: python3 scripts/benchmark_context.py
+        run: python scripts/benchmark_context.py
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Generate ephemeral synthetic token
+        shell: bash
+        run: |
+          token="$(openssl rand -hex 32)"
+          echo "::add-mask::$token"
+          echo "KB_TOKEN=$token" >> "$GITHUB_ENV"
+      - name: Build and start gateway using environment token
+        run: |
+          docker compose config --quiet
+          docker compose up -d --build gateway
+      - name: Authenticate and exercise live MCP
+        run: python scripts/smoke_mcp.py --seed
+      - name: Restart and verify persistence
+        run: |
+          docker compose restart gateway
+          python scripts/smoke_mcp.py --verify
+      - name: Switch to mounted token file
+        run: |
+          mkdir -m 700 -p secrets
+          (umask 077; printf '%s\n' "$KB_TOKEN" > secrets/mcp_token)
+          sudo setfacl -m u:10001:r secrets/mcp_token
+          docker compose -f compose.yaml -f compose.secrets.yaml config --quiet
+          docker compose -f compose.yaml -f compose.secrets.yaml up -d --force-recreate gateway
+          python scripts/smoke_mcp.py --verify
+      - name: Reject missing token at startup
+        run: |
+          if docker compose run --rm --no-deps -e KB_TOKEN= -e KB_TOKEN_FILE= gateway; then
+            echo "Gateway accepted missing token"
+            exit 1
+          fi
+      - name: Container diagnostics on failure
+        if: failure()
+        run: docker compose logs --tail 100 gateway
+      - name: Clean up synthetic data
+        if: always()
+        run: |
+          docker compose -f compose.yaml -f compose.secrets.yaml down --volumes --remove-orphans
+          rm -rf secrets
