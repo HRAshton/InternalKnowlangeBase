@@ -29,6 +29,7 @@ git switch feature/agent-memory-mvp
 mkdir -p secrets
 chmod 700 secrets
 (umask 077; openssl rand -hex 32 > secrets/mcp_token)
+sudo setfacl -m u:10001:r secrets/mcp_token # Linux; see deployment for UID mapping
 docker compose up -d --build
 docker compose logs --tail=50
 ```
@@ -79,4 +80,4 @@ The public source repository contains synthetic examples only. **Never commit co
 
 ## MVP limits
 
-The server stores and retrieves notes; it does not autonomously call corporate systems, detect code changes, or run investigations. All upstream indexing and refresh are AI-driven. Bootstrap is metadata-first, not full-source mirroring. Mandatory write-back is a workflow contract; a host-side completion gate is needed to enforce it against an agent that ignores instructions. A shared bearer token grants all participants the same access to a single compartment; there is no upstream ACL sync, per-user audit or protection from a malicious authorized writer. Separate deployments for different access scopes.
+The server stores and retrieves notes; it does not autonomously call corporate systems, detect code changes, or run investigations. All upstream indexing and refresh are AI-driven. Bootstrap is metadata-first, not full-source mirroring. Mandatory write-back is a workflow contract; a host-side completion gate is needed to enforce it against an agent that ignores instructions. A shared bearer token grants all participants the same access to a single compartment; there is no upstream ACL sync or per-user audit. The gateway allowlists note operations and requires revision guards, but authorized users can still create misleading notes. Separate deployments for different access scopes.

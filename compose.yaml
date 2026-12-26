@@ -6,6 +6,7 @@ services:
       BASIC_MEMORY_HOME: /home/appuser/.basic-memory
       BASIC_MEMORY_PROJECT_ROOT: /app/data
       BASIC_MEMORY_DEFAULT_PROJECT: main
+      BASIC_MEMORY_MCP_PROJECT: main
       BASIC_MEMORY_AUTO_UPDATE: "false"
       BASIC_MEMORY_ENABLE_POSIX_TOOLS: "false"
       FASTMCP_HTTP_ALLOWED_HOSTS: '["memory:8000","localhost:8000","127.0.0.1:8000"]'
