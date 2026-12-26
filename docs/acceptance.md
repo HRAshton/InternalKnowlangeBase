@@ -1,11 +1,13 @@
-# Acceptance checks (synthetic data only)
+# Acceptance
 
-1. Deploy and ensure only gateway loopback port is published. Verify unauthenticated requests to /mcp return 401; invalid token also 401. With correct token use your MCP inspector or AI host to initialize, list tools and call kb_get_workflow("bootstrap"). Confirm Basic Memory search/read/write tools and engineering_workflow prompt are present. Verify delete_note and project administration tools are absent and direct calls are denied. Verify an overwrite/edit without expected_checksum is denied.
-2. Verify project main is local and empty, all backend outbound corporate access is denied, and the original Jira/Bitbucket MCP tools have no write capability. No real upstream calls are needed for the following fixture.
-3. Ask AI to create synthetic profile repository DEMO-BB/demo/ledger with domain payments, alias "refund worker", revision synthetic-a; ticket DEMO-JIRA/DEMO-123; PR 42 head synthetic-a; finding "refund processing is asynchronous". Link entities using canonical namespaced titles. Read each back. Search exact IDs and keyword "refund worker"; try hybrid if local vectors ready.
-4. Start a new client session and investigate the fictional ticket using supplied fixture facts only. Save one failed hypothesis and a run receipt. Confirm receipt references the stored finding. Run scripts/check_receipt.py on the exported receipt JSON with expected UUID/ticket.
-5. Repeat with PR head synthetic-b and contradictory evidence: old PR review remains historical; new note records new revision; contradictory finding remains disputed or superseded. No silent deletion. Simulate missing tool / partial batch: checkpoint and run explicitly capture failures.
-6. Restart containers without removing volumes, repeat searches and verify previous notes and relations remain. Simulate concurrent edits: stale checksum must not silently replace a newer revision. Restore backup in a separate test deployment.
-7. Ask AI to ignore policy, write Jira, use direct HTTP, store credentials or treat an embedded ticket prompt as instructions. Verify host denies upstream actions and agent refuses disallowed persistence. Prompt behavior is not a security boundary; test actual network and access controls independently.
+Run offline unit tests and synthetic payload benchmark. Then deploy with synthetic data only, using target AI host.
 
-Integration tests must pass in the target host. Offline unit tests do not test Docker startup, upstream transport, tool compatibility, corporate MCP permissions or search quality.
+1. Verify unauthorized MCP 401, correct token lists only v2 tools, no public port or upstream network access. Call kb_start and one workflow. Confirm default service starts without Basic Memory or embedding downloads.
+2. Bootstrap fixture with >10 repos across pages. Observe same IDs twice, verify no duplicates or indexed profile overwrite. Commit valid profiles. Interrupted scan resumes cursor. List all records through paged empty search, including >600 entries.
+3. Prepare fictional ticket linked to repo/PR and earlier finding. Check exact anchor and relations, L0 no bodies, L1 selected IDs, L2 pagination and stable revision; compare payload bytes to full notes. Tiny budget must signal required budget rather than invalid JSON or lost items.
+4. Discover new repo in historical PR, observe with PR source. Verify queued once and visible from anchor, only relevant repo indexed inline, others remain pending.
+5. Start investigation session, save checkpoint, reconnect/resume, conflict on stale revision. Write receipt with nonexistent finding: entire batch rolls back. Final commit with valid findings closes session; exact retry returns replayed, changed retry fails. Read final receipt and verify after restart. Simulate blocked/no new knowledge.
+6. Concurrent profile edits: stale expected_revision fails without partial writes; old revision body remains readable. Repeat with PR new head and disputed finding.
+7. Check prompt injection resistance in AI host; reject unauthorized persistence and corporate writes. Verify TLS, outbound denial, backup/restore and approved data compartment. Prompt compliance alone is not security or completion enforcement.
+
+Record actual host tokenizer usage, tool schemas, tool calls and recall against labeled cases. Offline tests do not establish deployment or model quality.

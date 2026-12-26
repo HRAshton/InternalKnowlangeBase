@@ -1,6 +1,6 @@
 ---
 name: refresh-knowledge
-description: Revalidate relevant stale catalog entries and findings.
+description: Target stale knowledge and pending repository discoveries.
 ---
 # Refresh
-Find notes with changed revisions, old checked dates (soft TTL 30 days), unresolved hypotheses or failed inventory items. Use only the agent's live corporate MCP tools to compare branch/commit/PR head and ticket updated timestamp. Revalidate only affected evidence. If unavailable, mark stale or unknown rather than verified. Record new revision or superseding fact, preserve old evidence. Save checkpoints and report coverage. The memory server cannot watch upstream independently.
+Use kb_search for repository pending/failed/partial/stale, or anchor/query for relevant facts. Prioritize pending repositories and notes marked review_due/stale. Check live revision/timestamps through existing MCP; verify only affected evidence and update with CAS. Explicitly mark unavailable access; preserve prior revisions. For a full inventory refresh resume/create refresh session and enumerate pages, observe exact IDs, save cursor. Compare source versions on each material reuse. Do not claim a complete refresh when pages or checks are missing.

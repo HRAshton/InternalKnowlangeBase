@@ -68,8 +68,8 @@ def kb_read(record_id: str,offset: int=0,max_tokens: int=4000,revision: int=0,fi
     return dumps(db().read(record_id,offset,max_tokens,revision,field))
 
 @mcp.tool
-def kb_observe_repositories(repositories: list[str],source: str) -> str:
-    """Queue up to 50 exact namespaced repo IDs discovered from authorized evidence. Never reindex known profiles."""
+def kb_observe_repositories(repositories: list[str],source: str="" -> str:
+    """Queue up to 50 exact repo IDs; source is ticket/PR/repo ID, empty only for initial enumeration. Never overwrite profiles."""
     return dumps(db().observe(repositories,source))
 
 @mcp.tool

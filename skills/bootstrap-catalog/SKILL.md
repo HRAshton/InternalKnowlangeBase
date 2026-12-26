@@ -1,11 +1,9 @@
 ---
 name: bootstrap-catalog
-description: Initialize or resume repository inventory using read-only corporate MCP.
+description: Fully initialize the catalog of all authorized accessible repositories.
 ---
 # Bootstrap
-1. Ask for authorized workspace scope only if it is not configured or inferable from tool results. Read inventory checkpoint(s); use namespaces for instances/workspaces.
-2. Enumerate accessible repositories using available Bitbucket MCP operations and pagination. If listing is unavailable, seed from explicitly known repositories and Jira PR links; record incomplete coverage.
-3. Process a bounded batch (default 10). For each repository, check existing profile and revision; inspect README, manifests, directory structure and relevant interfaces if available. Avoid full file dumps. Use kb_get_template(repository).
-4. Save a profile with stable repo identity, purpose, stack, aliases, domains, dependencies, Jira associations, evidence and last checked revision/date. Mark unknowns; do not assume every repo is a service.
-5. Search for duplicates, write/update safely, verify read-back. Save inventory checkpoint with cursor, counts, inaccessible items and failures after each batch; retry failed entries separately.
-6. Continue within the allowed tool/time budget. Return complete only after all pages and items are accounted for; otherwise return checkpoint and remaining scope. Report indexing failures separately.
+1. Find existing bootstrap session via kb_sessions(scope,mode=bootstrap); resume or allocate kb_new_run_id and checkpoint. Scope identifies the approved Bitbucket instance/workspace.
+2. Enumerate ALL accessible repos through Bitbucket MCP, paginated. For each page call kb_observe_repositories with exact namespaced IDs and empty source (enumeration only). Checkpoint cursor and counts after each page. If listing is unavailable, mark coverage incomplete; seed from authorized links.
+3. Process the queue in batches of 10: kb_search(kind=repository,status=pending). Inspect README, manifests, tree and interfaces via Bitbucket MCP. Use repository template: summary, aliases/tags, purpose, dependencies/refs, evidence, revision and checked_at. kb_commit batches with expected_revision from L0. Record failed/inaccessible/partial profiles with evidence or limitation; retry separately. Never call indexed for an uninspected profile. Always take the first pending page after changing statuses; offsets shift.
+4. Continue until enumeration is complete and every accessible repository has a real profile or explicit blocker; report counts and unresolved failures. Save cursor, coverage, pending checks and completion in checkpoint. New repositories discovered later use observe, not a full rescan.

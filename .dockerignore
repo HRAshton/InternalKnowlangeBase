@@ -1,6 +1,8 @@
 **
 !gateway/
 !gateway/server.py
+!gateway/legacy_server.py
+!gateway/context_store.py
 !gateway/policy.py
 !gateway/requirements.txt
 !AGENTS.md
@@ -8,3 +10,9 @@
 !skills/**/SKILL.md
 !templates/
 !templates/*.md
+!legacy/
+!legacy/AGENTS.md
+!legacy/skills/
+!legacy/skills/**
+!legacy/templates/
+!legacy/templates/**
