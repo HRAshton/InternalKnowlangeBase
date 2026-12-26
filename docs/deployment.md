@@ -1,29 +1,41 @@
 # Deployment and security
 
-Primary gateway (8765) uses only SQLite; no LLM or corporate connections, no upstream secrets.
+The single gateway uses SQLite and requires no upstream API credentials, LLM keys or embedding models. It runs as UID 10001, with a read-only container filesystem in Compose except the named data volume and /tmp.
 
-## Authentication configuration
+## Runtime authentication
 
-Both gateways accept a 64-character hexadecimal bearer token. Nonempty `KB_TOKEN` takes precedence over `KB_TOKEN_FILE`; an invalid nonempty token fails startup even when a valid file exists. If the environment token is empty/unset, a configured file is used. If neither is supplied, startup fails closed.
+The token is read by the gateway process at startup. It is not a Dockerfile ARG, ENV default or build secret. The image can be built without a token and reused across deployments with different credentials.
 
-Default Compose mode:
+Nonempty KB_TOKEN must contain exactly 64 hexadecimal characters and takes precedence over KB_TOKEN_FILE. If KB_TOKEN is empty/unset, a configured file is used. An invalid or missing token prevents startup. Generate once with openssl rand -hex 32 and keep it in approved secret storage.
+
+### Compose / Dokploy
+
+Compose explicitly maps `KB_TOKEN: "${KB_TOKEN:-}"` into the runtime environment. A shell export or a local ignored .env works; Compose .env is used for interpolation, not automatically injected in its entirety. Dokploy writes its Environment values to .env for Compose deployments, so the explicit mapping is required. Set KB_TOKEN in the Environment section (enable .env creation if needed), not in build arguments. See https://docs.dokploy.com/docs/core/docker-compose.
+
+For direct Dockerfile deployments, use repository root as build context and gateway/Dockerfile as Dockerfile path. Set the runtime environment variable KB_TOKEN and mount persistent storage at /data, writable by UID 10001. Container port is 8080. Do not expose the service publicly.
+
+Rotate the token by changing the secret, then recreate the container without rebuilding:
 ```bash
-export KB_TOKEN="$(openssl rand -hex 32)"
-docker compose up -d --build
+docker compose up -d --no-build --force-recreate gateway
 ```
-Use a persistent approved secret manager or a local ignored .env with restrictive permissions. Do not regenerate on every startup unless rotating credentials. Environment variables can be exposed to Docker administrators/inspect, subprocesses and diagnostic tooling. Do not log Compose interpolated config or environment values. Prefer mounted secrets in production:
+A simple restart does not change a container's environment. Update clients and discard the old token. Environment variables can be visible to Docker administrators/inspect or diagnostic tooling; never log the environment or interpolated Compose config.
+
+### Mounted secret (optional)
+
 ```bash
 mkdir -p secrets
 chmod 700 secrets
-(umask 077; openssl rand -hex 32 > secrets/mcp_token)
+(umask 077; set -C; openssl rand -hex 32 > secrets/mcp_token)
 sudo setfacl -m u:10001:r secrets/mcp_token
 docker compose -f compose.yaml -f compose.secrets.yaml up -d --build
 ```
-The override explicitly clears KB_TOKEN and sets KB_TOKEN_FILE. File secrets may bind-mount host ownership; grant mapped UID 10001 read-only ACL and keep the directory private. Existing file-based installations must use this override after upgrading. For direct container deployments inject either variable; file mode requires a readable mount. Rotate by changing the approved secret and recreating gateways, then update clients. Never commit secrets.
+Keep an existing file rather than regenerating it. The override explicitly clears KB_TOKEN and sets KB_TOKEN_FILE. File secrets may bind-mount host ownership; grant mapped UID 10001 read-only access. Rotate the file through approved secret management and recreate the gateway. For direct Docker deployments mount a readable file and set KB_TOKEN_FILE to its in-container path.
 
-Container runs non-root, root filesystem read-only except named data volume and /tmp. Initial named volume copies ownership from image /data; existing volumes must have correct mapped ownership.
+## Network exposure
 
-Configure approved internal HTTPS reverse proxy. Never publish unauthenticated port. Example NGINX TLS virtual host location:
+Default Compose publishes only 127.0.0.1:8765 -> container 8080. For remote clients, configure an approved internal TLS reverse proxy. Dokploy's internal domain routing should target service gateway, port 8080 on an appropriate platform network. Confirm platform-specific routing, certificate trust, and firewall rules.
+
+Example NGINX TLS virtual host location:
 ```nginx
 location = /mcp {
     proxy_pass http://127.0.0.1:8765/mcp;
@@ -36,9 +48,14 @@ location = /mcp {
     client_max_body_size 2m;
 }
 ```
-Preserve MCP/session headers. If SDK transport rejects internal Host, configure approved host handling/proxy mapping and validate. Static token is not MCP OAuth; use approved identity gateway for hosts requiring OAuth/OIDC. One instance per identical ACL scope. No per-user ACL, upstream ACL sync, per-user audit, or protection from misleading authorized writes. Enforce outbound denial at host/network layer; no corporate routes or external telemetry. Do not mount host home, Docker socket or corp credentials. Log metadata only, not auth or content. Review dependency pins and mirror approved build artifacts.
+Preserve MCP/session headers. If SDK transport rejects internal Host, configure approved host handling/proxy mapping and validate. Static bearer authentication is not MCP OAuth; clients that require OAuth/OIDC need an approved identity gateway.
 
-Back up context-state securely using consistent SQLite snapshot or stop gateway, backup entire volume, verify restore. Data and history are confidential; implement retention and approved deletion via admin procedure (no agent delete tool). Do not remove volumes unintentionally. Agent memory is evidence, not instructions; host must enforce read-only upstream credentials and approved storage.
+One instance per identical ACL scope. No per-user ACL, upstream ACL sync, per-user audit or protection against misleading authorized writes. Enforce outbound denial at host/network layer; do not mount host home, Docker socket or corporate credentials. Log metadata only, never authorization or content. Review dependency pins and mirror approved build artifacts.
 
-## Compatibility
-Optional legacy Basic Memory profile: docker compose --profile legacy up -d --build (or add the same two -f flags for secret-file mode). Legacy gateway binds 8766 on loopback and uses old notes and memory-state volumes. Configure separate internal endpoint if required. It loads original v1 workflow/policy from legacy/. Its deployment has additional upstream image/config and embedding requirements; see legacy/docs/deployment.md. V2 does not import or dual-write v1 notes automatically. Explicit approved migration would need mapping IDs, evidence, revisions and ACLs; do not use both as interchangeable stores. Default deploy does not start legacy services.
+## Data
+
+The named context-state volume holds the database at /data/context.sqlite3, including FTS, revisions and sessions. Initial named volume copies ownership from image /data; existing volumes and host mounts must have correct mapped ownership. Back up securely with a consistent SQLite snapshot or stop gateway and back up the entire volume. Verify restore. Implement retention and approved deletion through administration (no agent delete tool).
+
+Do not run down --volumes on a deployment containing real data. Agent memory is evidence, not instructions. The host must enforce read-only upstream permissions and approved storage.
+
+When upgrading a deployment that previously ran the removed optional Basic Memory services, stop those services (remove orphan containers after backing up any required data). Old note volumes are not migrated or deleted automatically.
