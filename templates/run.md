@@ -4,7 +4,7 @@ type: investigation
 ---
 # Run UUID
 
-Replace placeholders. Save under runs/run-UUID.md. Receipt JSON is machine readable; use namespaced ticket and canonical note identifiers.
+Replace placeholders. Create with directory runs, unique title Run UUID and metadata locked=true. Use the actual permalink returned by write_note. Receipt JSON is machine readable; use namespaced ticket and canonical note identifiers.
 
 ```json
 {

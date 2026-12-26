@@ -54,3 +54,22 @@ def validate_receipt(receipt: dict, expected_id: str, expected_ticket: str) -> N
         raise ValueError("Missing failure/limitation")
     if receipt["outcome"] == "complete" and not receipt["evidence"]:
         raise ValueError("Complete run requires evidence")
+
+# Explicit allowlist; unknown upstream tools are denied even when directly invoked.
+ALLOWED_TOOLS = frozenset({
+    "kb_get_workflow", "kb_get_template", "kb_new_run_id",
+    "read_note", "search_notes", "write_note", "edit_note",
+    "build_context", "list_directory", "recent_activity", "list_memory_projects",
+})
+
+def check_tool_call(name: str, arguments: dict) -> None:
+    if name not in ALLOWED_TOOLS:
+        raise ValueError("Tool not permitted by engineering gateway")
+    if name == "edit_note" or (name == "write_note" and arguments.get("overwrite")):
+        if not arguments.get("expected_checksum"):
+            raise ValueError("Existing note updates require expected_checksum from a fresh JSON read")
+    if name in {"write_note", "edit_note"}:
+        if arguments.get("project", "main") != "main":
+            raise ValueError("Writes must target main")
+        if arguments.get("project_id") or arguments.get("workspace"):
+            raise ValueError("Explicit project IDs or workspace routing are not permitted")

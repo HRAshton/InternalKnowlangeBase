@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from uuid import uuid4
-from gateway.policy import authorized, load_token, template_text, workflow_text, validate_receipt, WORKFLOWS, TEMPLATES
+from gateway.policy import authorized, load_token, template_text, workflow_text, validate_receipt, WORKFLOWS, TEMPLATES, check_tool_call
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -32,6 +32,18 @@ class PolicyTests(unittest.TestCase):
             workflow_text(ROOT, "../../secrets")
         with self.assertRaises(ValueError):
             template_text(ROOT, "../AGENTS")
+
+    def test_tool_policy(self):
+        check_tool_call("search_notes", {})
+        check_tool_call("write_note", {"project": "main"})
+        check_tool_call("edit_note", {"expected_checksum": "revision"})
+        for name, arguments in (
+            ("delete_note", {}), ("create_project", {}),
+            ("edit_note", {}), ("write_note", {"overwrite": True}),
+            ("write_note", {"project": "other"}),
+        ):
+            with self.assertRaises(ValueError):
+                check_tool_call(name, arguments)
 
     def test_receipt(self):
         uid = str(uuid4())
