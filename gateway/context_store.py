@@ -74,17 +74,22 @@ def bounded(value, budget):
         raise ValueError("Response exceeds budget; request a larger budget or smaller page")
     return value
 
-def page(items, budget, offset=0, limit=20, **extra):
-    if not 256 <= budget <= 16000 or offset < 0 or not 1 <= limit <= 100:
+def page(items, budget, offset=0, limit=20, *, base_offset=0, **extra):
+    """Fit complete items against the final response, including absolute cursors.
+
+    offset indexes the supplied list; base_offset is its position in the full
+    collection (zero for in-memory results, SQL OFFSET for fetched windows).
+    """
+    if not 256 <= budget <= 16000 or offset < 0 or base_offset < 0 or not 1 <= limit <= 100:
         raise ValueError("Invalid budget, offset or limit")
     result = dict(extra, items=[], next_offset=None)
     end = min(len(items), offset + limit)
     for idx in range(offset, end):
         candidate = dict(result, items=result["items"] + [items[idx]],
-                         next_offset=idx + 1 if idx + 1 < len(items) else None)
+                         next_offset=base_offset + idx + 1 if idx + 1 < len(items) else None)
         if size(candidate) > budget:
             if not result["items"]:
-                return bounded(dict(extra, items=[], next_offset=offset,
+                return bounded(dict(extra, items=[], next_offset=base_offset + offset,
                     required_budget=size(candidate), reason="item exceeds budget"), budget)
             break
         result = candidate
@@ -327,7 +332,7 @@ class Store:
         clean_text(query,1000,"query")
         with self.connection() as db:
             if not query and not anchor:
-                # Inventory is keyset-like ordered enumeration (offset may shift during writes).
+                # Inventory is ordered offset pagination (offset may shift during writes).
                 clauses=[]; args=[]
                 if kind:
                     if kind not in KINDS: raise ValueError("Unknown kind")
@@ -339,9 +344,7 @@ class Store:
                 if offset < 0 or not 1 <= limit <=100: raise ValueError("Invalid page")
                 rows=db.execute("SELECT * FROM records"+where+" ORDER BY id LIMIT ? OFFSET ?",(*args,limit+1,offset))
                 batch=[compact(row_record(r)) for r in rows]
-                p=page(batch,max_tokens,0,limit)
-                if p["next_offset"] is not None: p["next_offset"]+=offset
-                return bounded(p,max_tokens)
+                return page(batch,max_tokens,limit=limit,base_offset=offset)
             records=self._candidates(db,query,anchor,kind,status)
         return page([compact(r) for r in records],max_tokens,offset,limit,
                     candidate_cap=600, capped=len(records)==600)
@@ -439,9 +442,7 @@ class Store:
         with self.connection() as db:
             rows=db.execute("SELECT id,scope,mode,revision,updated_at,finalized FROM sessions WHERE (?='' OR scope=?) AND (?='' OR mode=?) ORDER BY updated_at DESC,id LIMIT 101 OFFSET ?",(scope,scope,mode,mode,offset))
             items=[dict(r) for r in rows]
-        result=page(items,max_tokens,0,100)
-        if result["next_offset"] is not None:result["next_offset"]+=offset
-        return bounded(result,max_tokens)
+        return page(items,max_tokens,limit=100,base_offset=offset)
 
     def stats(self):
         with self.connection() as db:

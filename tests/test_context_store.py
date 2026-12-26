@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from uuid import uuid4
 
-from gateway.context_store import Store, size, now
+from gateway.context_store import Store, size, now, page
 
 TICKET = "ticket:demo/DEMO-1"
 REPO = "repo:demo/ws/ledger"
@@ -85,6 +85,63 @@ class ContextTests(unittest.TestCase):
         p=self.s.expand([huge["id"]],max_tokens=256)
         self.assertEqual(p["next_offset"],0)
         self.assertGreater(p["required_budget"],256)
+
+    def test_page_absolute_offset_budget(self):
+        items = [{"value": "x" * 280} for _ in range(3)]
+        for base in (9, 99, 999):
+            with self.subTest(base=base):
+                exact = size({"items": items[:1], "next_offset": base + 1})
+                fits = page(items, exact, base_offset=base)
+                self.assertEqual(fits["items"], items[:1])
+                self.assertEqual(fits["next_offset"], base + 1)
+                self.assertEqual(size(fits), exact)
+                too_small = page(items, exact - 1, base_offset=base)
+                self.assertEqual(too_small["items"], [])
+                self.assertEqual(too_small["next_offset"], base)
+                self.assertEqual(too_small["required_budget"], exact)
+                self.assertLessEqual(size(too_small), exact - 1)
+        # Existing in-memory callers retain their original offset semantics.
+        self.assertEqual(page(items, 1000, offset=1, limit=1)["next_offset"], 2)
+        self.assertIsNone(page(items[-1:], 1000, base_offset=9)["next_offset"])
+
+    def test_inventory_absolute_offset_boundary(self):
+        self.s.observe([f"repo:demo/ws/paginated-{i:03}" for i in range(12)], "")
+        # Long summaries make a one-item page exceed the minimum 256-byte budget.
+        for i in range(12):
+            self.s.commit([record(f"repo:demo/ws/paginated-{i:03}", expected=1,
+                                  summary="x" * 180)])
+        first = self.s.search(kind="repository", offset=9, limit=1)
+        exact = size(first)
+        self.assertEqual(first["next_offset"], 10)
+        self.assertGreater(exact, 256)
+        self.assertEqual(self.s.search(kind="repository", offset=9, limit=1,
+                                       max_tokens=exact), first)
+        blocked = self.s.search(kind="repository", offset=9, limit=1,
+                                max_tokens=exact - 1)
+        self.assertEqual(blocked["items"], [])
+        self.assertEqual(blocked["next_offset"], 9)
+        self.assertEqual(blocked["required_budget"], exact)
+        self.assertLessEqual(size(blocked), exact - 1)
+        end = self.s.search(kind="repository", offset=11, limit=1)
+        self.assertIsNone(end["next_offset"])
+
+    def test_sessions_absolute_offset_boundary(self):
+        scope = "ticket:demo/" + "A" * 140
+        for _ in range(12):
+            self.s.checkpoint(str(uuid4()), scope, "investigate", {}, 0)
+        first = self.s.sessions(scope, "investigate", offset=9)
+        expected = {"items": first["items"][:1], "next_offset": 10}
+        exact = size(expected)
+        self.assertGreater(exact, 256)
+        self.assertEqual(self.s.sessions(scope, "investigate", offset=9,
+                                         max_tokens=exact), expected)
+        blocked = self.s.sessions(scope, "investigate", offset=9,
+                                  max_tokens=exact - 1)
+        self.assertEqual(blocked["items"], [])
+        self.assertEqual(blocked["next_offset"], 9)
+        self.assertEqual(blocked["required_budget"], exact)
+        self.assertLessEqual(size(blocked), exact - 1)
+        self.assertIsNone(self.s.sessions(scope, "investigate", offset=11)["next_offset"])
 
     def test_atomic_conflict_and_history(self):
         self.s.commit([record(body="first")])
