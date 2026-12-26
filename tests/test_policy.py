@@ -1,8 +1,9 @@
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from uuid import uuid4
-from gateway.policy import authorized, load_token, template_text, workflow_text, validate_receipt, WORKFLOWS, TEMPLATES, check_tool_call
+from gateway.policy import authorized, load_token, load_configured_token, template_text, workflow_text, validate_receipt, WORKFLOWS, TEMPLATES, check_tool_call
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -22,6 +23,27 @@ class PolicyTests(unittest.TestCase):
             p.write_bytes(b"short")
             with self.assertRaises(ValueError):
                 load_token(str(p))
+
+    def test_configured_token(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "token"
+            path.write_bytes(b"a" * 64 + b"\n")
+            for env, expected in (
+                ({"KB_TOKEN": "b" * 64}, b"b" * 64),
+                ({"KB_TOKEN_FILE": str(path)}, b"a" * 64),
+                ({"KB_TOKEN": "", "KB_TOKEN_FILE": str(path)}, b"a" * 64),
+                ({"KB_TOKEN": "b" * 64, "KB_TOKEN_FILE": str(path)}, b"b" * 64),
+            ):
+                with patch.dict("os.environ", env, clear=True):
+                    self.assertEqual(load_configured_token(), expected)
+            for env in ({}, {"KB_TOKEN": ""}, {"KB_TOKEN": "short"},
+                        {"KB_TOKEN": "x" * 64}, {"KB_TOKEN": "é" * 64},
+                        {"KB_TOKEN": " " + "a" * 64},
+                        {"KB_TOKEN": "bad", "KB_TOKEN_FILE": str(path)},
+                        {"KB_TOKEN_FILE": str(path) + ".missing"}):
+                with patch.dict("os.environ", env, clear=True):
+                    with self.assertRaises(ValueError):
+                        load_configured_token()
 
     def test_workflows_and_templates(self):
         for key in WORKFLOWS:

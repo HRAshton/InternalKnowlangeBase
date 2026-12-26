@@ -1,5 +1,6 @@
 """Small, dependency-free gateway policy helpers."""
 import hmac
+import os
 import re
 from pathlib import Path
 from uuid import UUID
@@ -15,11 +16,31 @@ WORKFLOWS = {
 TEMPLATES = {"repository", "ticket", "pr", "finding", "run", "inventory"}
 OUTCOMES = {"complete", "partial", "blocked", "failed", "no_new_knowledge"}
 
-def load_token(path: str) -> bytes:
-    token = Path(path).read_bytes().strip()
+def validate_token(token: bytes) -> bytes:
     if not re.fullmatch(rb"[0-9a-fA-F]{64}", token):
         raise ValueError("MCP token must be 64 hexadecimal characters")
     return token
+
+def load_token(path: str) -> bytes:
+    try:
+        token = Path(path).read_bytes().strip()
+    except OSError:
+        raise ValueError("Cannot read KB_TOKEN_FILE") from None
+    return validate_token(token)
+
+def load_configured_token() -> bytes:
+    """Use nonempty KB_TOKEN first; otherwise read KB_TOKEN_FILE. Fail closed."""
+    value = os.environ.get("KB_TOKEN", "")
+    if value:
+        try:
+            token = value.encode("ascii")
+        except UnicodeEncodeError:
+            raise ValueError("MCP token must be 64 hexadecimal characters") from None
+        return validate_token(token)
+    path = os.environ.get("KB_TOKEN_FILE", "")
+    if path:
+        return load_token(path)
+    raise ValueError("Configure KB_TOKEN or KB_TOKEN_FILE")
 
 def authorized(headers: list[tuple[bytes, bytes]], token: bytes) -> bool:
     values = [v for k, v in headers if k.lower() == b"authorization"]
