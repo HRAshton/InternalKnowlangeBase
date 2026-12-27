@@ -58,11 +58,11 @@ def template_text(root: Path, name: str) -> str:
         raise ValueError("Unknown note kind")
     return (root / "templates" / (name + ".md")).read_text()
 
-def validate_receipt(receipt: dict, expected_id: str, expected_ticket: str) -> None:
+def validate_receipt(receipt: dict, expected_id: str, expected_ticket: str, *, target_key="ticket") -> None:
     if str(UUID(expected_id)) != expected_id or receipt.get("run_id") != expected_id:
         raise ValueError("Run ID mismatch")
-    if not expected_ticket or receipt.get("ticket") != expected_ticket:
-        raise ValueError("Ticket mismatch")
+    if not expected_ticket or receipt.get(target_key) != expected_ticket:
+        raise ValueError("Investigation target mismatch")
     if receipt.get("outcome") not in OUTCOMES:
         raise ValueError("Unknown outcome")
     if not isinstance(receipt.get("summary"), str) or not receipt["summary"].strip():

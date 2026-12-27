@@ -10,16 +10,11 @@ import json
 import re
 import sqlite3
 from uuid import UUID
+from functools import lru_cache
 
-KINDS = ("repository", "ticket", "pr", "finding", "run")
-PREFIX = dict(repository="repo", ticket="ticket", pr="pr", finding="finding", run="run")
-STATUSES = {
-    "repository": {"pending", "indexed", "partial", "failed", "inaccessible", "stale"},
-    "ticket": {"observed", "verified", "partial", "stale"},
-    "pr": {"observed", "verified", "partial", "failed", "stale"},
-    "finding": {"hypothesis", "verified", "stale", "disputed", "superseded"},
-    "run": {"complete", "partial", "blocked", "failed", "no_new_knowledge"},
-}
+from .packs import engineering_pack
+from .migrations import initialize_database
+
 ID_RE = re.compile(r"^[a-z]+:[A-Za-z0-9][A-Za-z0-9._/@:+~-]{0,179}$")
 MAX_BODY = 16000
 MAX_BATCH = 25
@@ -95,12 +90,18 @@ def page(items, budget, offset=0, limit=20, *, base_offset=0, **extra):
         result = candidate
     return bounded(result, budget)
 
-def valid_id(value, kind=None):
+@lru_cache(maxsize=1)
+def default_pack():
+    return engineering_pack()
+
+def valid_id(value, kind=None, pack=None):
+    pack = pack or default_pack()
+    prefixes = pack.prefix_map
     if not isinstance(value, str) or len(value)>185 or not ID_RE.fullmatch(value):
         raise ValueError("Invalid namespaced record ID")
-    if kind and not value.startswith(PREFIX[kind] + ":"):
+    if kind and not value.startswith(prefixes[kind] + ":"):
         raise ValueError("ID prefix does not match kind")
-    if value.split(":", 1)[0] not in PREFIX.values():
+    if value.split(":", 1)[0] not in prefixes.values():
         raise ValueError("Unknown ID prefix")
     return value
 
@@ -125,31 +126,33 @@ def clean_date(value):
     except (ValueError, AttributeError):
         raise ValueError("checked_at must be ISO timestamp with timezone")
 
-def validate_record(data, allow_run=False):
+def validate_record(data, allow_run=False, pack=None):
+    pack = pack or default_pack()
     kind = data.get("kind")
-    if kind not in KINDS or (kind == "run" and not allow_run):
+    if kind not in pack.entities or (kind == pack.run_kind and not allow_run):
         raise ValueError("Invalid kind; runs are finalized via session commit")
-    if data.get("status") not in STATUSES[kind]:
+    entity = pack.entities[kind]
+    if data.get("status") not in entity.statuses:
         raise ValueError("Invalid status for " + kind)
     expected = data.get("expected_revision")
     if type(expected) is not int or expected < 0:
         raise ValueError("expected_revision required (0 = create)")
     record = dict(
-        id=valid_id(data.get("id"), kind), kind=kind, status=data["status"],
+        id=valid_id(data.get("id"), kind, pack), kind=kind, status=data["status"],
         summary=clean_text(data.get("summary"), 180, "summary", True),
         digest=clean_text(data.get("digest", ""), 1800, "digest"),
         body=clean_text(data.get("body", ""), MAX_BODY, "body"),
         tags=strings(data.get("tags", []), 16, 80, "tags"),
-        refs=[valid_id(v) for v in strings(data.get("refs", []), 40, 185, "refs")],
+        refs=[valid_id(v, pack=pack) for v in strings(data.get("refs", []), 40, 185, "refs")],
         evidence=strings(data.get("evidence", []), 16, 350, "evidence"),
         checked_at=clean_date(data.get("checked_at", "")),
         source_revision=clean_text(data.get("source_revision", ""), 180, "source_revision"),
         expected_revision=expected,
     )
-    if record["status"] in {"verified", "indexed"} and (not record["evidence"] or not record["checked_at"]):
+    if record["status"] in entity.evidence_statuses and (not record["evidence"] or not record["checked_at"]):
         raise ValueError("Verified/indexed records require evidence and checked_at")
-    if kind == "pr" and record["status"] == "verified" and not record["source_revision"]:
-        raise ValueError("Verified PR requires reviewed revision")
+    if record["status"] in entity.version_statuses and not record["source_revision"]:
+        raise ValueError("This status requires source_revision")
     return record
 
 def row_record(row):
@@ -160,27 +163,41 @@ def row_record(row):
         out[key] = json.loads(out[key])
     return out
 
-def freshness(record):
-    if record["status"] in {"stale", "disputed", "superseded"}:
+def freshness(record, pack=None):
+    pack = pack or default_pack()
+    if record["status"] in pack.entities[record["kind"]].stale_statuses:
         return record["status"]
     if not record["checked_at"]:
         return "unknown"
     age = datetime.now(timezone.utc) - datetime.fromisoformat(record["checked_at"])
-    return "review_due" if age.days >= 30 or age.total_seconds() < -86400 else "recent"
+    return "review_due" if age.days >= pack.freshness_days or age.total_seconds() < -86400 else "recent"
 
-def compact(record, level=0):
+def compact(record, level=0, pack=None):
     out = {k: record[k] for k in ("id", "kind", "status", "revision", "summary")}
-    out["freshness"] = freshness(record)
+    out["freshness"] = freshness(record, pack)
     if level == 1:
         out.update({k: record[k] for k in ("digest", "tags", "refs", "evidence", "source_revision", "checked_at")})
     return out
 
 class Store:
-    def __init__(self, path):
+    def __init__(self, path, pack=None):
+        self.pack = pack or default_pack()
         self.path = str(Path(path))
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
-        with self.connection() as db:
-            db.executescript(SCHEMA)
+        with self.connection(write=True) as db:
+            initialize_database(db, SCHEMA, self.pack, default_pack())
+
+    def _valid_id(self, value, kind=None):
+        return valid_id(value, kind, self.pack)
+
+    def _validate_record(self, data, allow_run=False):
+        return validate_record(data, allow_run, self.pack)
+
+    def _compact(self, record, level=0):
+        return compact(record, level, self.pack)
+
+    def _run_id(self, session_id):
+        return self.pack.entities[self.pack.run_kind].prefix + ":" + session_id
 
     @contextmanager
     def connection(self, write=False):
@@ -209,7 +226,7 @@ class Store:
             raise ValueError("Revision conflict: " + record["id"] + " current=" + str(actual))
         if current and current["kind"] != record["kind"]:
             raise ValueError("Cannot change record kind")
-        if current and current["kind"] == "run":
+        if current and current["kind"] == self.pack.run_kind:
             raise ValueError("Finalized run is immutable")
         record.update(revision=actual + 1, updated_at=now())
         stored = {k: dumps(v) if k in {"tags", "refs", "evidence"} else v for k,v in record.items()}
@@ -230,7 +247,7 @@ class Store:
             raise ValueError("At most 25 records per commit")
         if not records and receipt is None:
             raise ValueError("Empty commit")
-        prepared = [validate_record(r) for r in records]
+        prepared = [self._validate_record(r) for r in records]
         if len({r["id"] for r in prepared}) != len(prepared):
             raise ValueError("Duplicate ID in batch")
         if size(records) > 150000:
@@ -246,21 +263,21 @@ class Store:
                     raise ValueError("Unknown investigation session")
                 if session["finalized"]:
                     if session["commit_hash"] == request_hash:
-                        return {"ok":True,"run_id":"run:"+session_id,"replayed":True}
+                        return {"ok":True,"run_id":self._run_id(session_id),"replayed":True}
                     raise ValueError("Session already finalized")
                 if session["revision"] != expected_session_revision:
                     raise ValueError("Session revision conflict")
                 from .policy import validate_receipt
-                validate_receipt(receipt, session_id, session["scope"])
+                validate_receipt(receipt, session_id, session["scope"], target_key=self.pack.receipt_key)
                 if size(receipt) > 14000:
                     raise ValueError("Receipt too large")
             updates = [self._put(db,r) for r in prepared]
             if session:
                 for ref in receipt["finding_refs"]:
-                    found = self._get(db, valid_id(ref,"finding"))
+                    found = self._get(db, self._valid_id(ref,self.pack.finding_kind))
                     if not found:
                         raise ValueError("Referenced finding does not exist: " + ref)
-                run = validate_record(dict(id="run:"+session_id,kind="run",
+                run = self._validate_record(dict(id=self._run_id(session_id),kind=self.pack.run_kind,
                     status=receipt["outcome"],summary=receipt["summary"],
                     digest=clean_text(receipt.get("digest",""),1800,"receipt digest"),
                     body=dumps(receipt),refs=[session["scope"]]+receipt["finding_refs"],
@@ -268,20 +285,20 @@ class Store:
                 updates.append(self._put(db,run))
                 db.execute("UPDATE sessions SET finalized=1,revision=revision+1,commit_hash=?,updated_at=? WHERE id=?",
                            (request_hash,now(),session_id))
-            return {"ok":True,"updated_count":len(prepared),"revisions":[r["revision"] for r in updates[:len(prepared)]],**({"run_id":"run:"+session_id} if session else {})}
+            return {"ok":True,"updated_count":len(prepared),"revisions":[r["revision"] for r in updates[:len(prepared)]],**({"run_id":self._run_id(session_id)} if session else {})}
 
     def observe(self, repositories, source):
-        """Queue exact discovered IDs, never replace indexed profiles."""
-        if source: valid_id(source)
-        repos = [valid_id(v,"repository") for v in strings(repositories,50,185,"repositories")]
+        """Queue exact resource IDs, never replace indexed profiles."""
+        if source: self._valid_id(source)
+        repos = [self._valid_id(v,self.pack.resource_kind) for v in strings(repositories,50,185,"resources")]
         counts = dict(new=0,known=0,pending=0)
         new_ids=[]
         with self.connection(write=True) as db:
             for rid in repos:
                 current=self._get(db,rid)
                 if current is None:
-                    self._put(db,validate_record(dict(id=rid,kind="repository",status="pending",
-                        summary="Discovered repository; profile pending",refs=[source] if source else [],
+                    self._put(db,self._validate_record(dict(id=rid,kind=self.pack.resource_kind,status="pending",
+                        summary=self.pack.discovery_summary,refs=[source] if source else [],
                         evidence=[source] if source else [],expected_revision=0)))
                     new_ids.append(rid)
                     counts["new"]+=1
@@ -295,9 +312,9 @@ class Store:
         return dict(counts, suggested=new_ids[:2], more_new=max(0,len(new_ids)-2))
 
     def _candidates(self, db, query, anchor, kind, status, cap=600):
-        if kind and kind not in KINDS:
+        if kind and kind not in self.pack.entities:
             raise ValueError("Unknown kind")
-        if status and status not in set().union(*STATUSES.values()):
+        if status and status not in self.pack.statuses:
             raise ValueError("Unknown status")
         where=[]; args=[]
         if kind:
@@ -312,7 +329,7 @@ class Store:
                 score=boost + max(0,20-i/10)
                 candidates[r["id"]]=(r,max(score,candidates.get(r["id"],(None,0))[1]))
         if anchor:
-            valid_id(anchor)
+            self._valid_id(anchor)
             collect(db.execute("SELECT * FROM records WHERE id=?"+filt,(anchor,*args)),120)
             collect(db.execute("SELECT r.* FROM records r WHERE (r.id IN (SELECT source FROM links WHERE target=?) OR r.id IN (SELECT target FROM links WHERE source=?) OR r.id IN (SELECT repo FROM discoveries WHERE source=?))"+filt+" ORDER BY r.id LIMIT ?",(anchor,anchor,anchor,*args,cap)),90)
         tokens=re.findall(r"[^\W_]+",query.casefold(),re.UNICODE)[:32]
@@ -323,8 +340,8 @@ class Store:
             collect(db.execute("SELECT * FROM records WHERE 1=1"+filt+" ORDER BY id LIMIT ?",(*args,cap)),0)
         def rank(pair):
             r,s=pair
-            quality = 6 if r["status"] in {"verified","indexed"} and r["evidence"] else 0
-            stale = 4 if freshness(r) in {"review_due","stale","disputed","superseded"} else 0
+            quality = 6 if r["status"] in self.pack.entities[r["kind"]].preferred_statuses and r["evidence"] else 0
+            stale = 4 if freshness(r,self.pack) in ({"review_due"} | self.pack.entities[r["kind"]].stale_statuses) else 0
             return (-(s+quality-stale),r["id"])
         return [r for r,_ in sorted(candidates.values(),key=rank)][:cap]
 
@@ -335,26 +352,31 @@ class Store:
                 # Inventory is ordered offset pagination (offset may shift during writes).
                 clauses=[]; args=[]
                 if kind:
-                    if kind not in KINDS: raise ValueError("Unknown kind")
+                    if kind not in self.pack.entities: raise ValueError("Unknown kind")
                     clauses.append("kind=?");args.append(kind)
                 if status:
-                    if status not in set().union(*STATUSES.values()): raise ValueError("Unknown status")
+                    if status not in self.pack.statuses: raise ValueError("Unknown status")
                     clauses.append("status=?");args.append(status)
                 where=" WHERE "+" AND ".join(clauses) if clauses else ""
                 if offset < 0 or not 1 <= limit <=100: raise ValueError("Invalid page")
                 rows=db.execute("SELECT * FROM records"+where+" ORDER BY id LIMIT ? OFFSET ?",(*args,limit+1,offset))
-                batch=[compact(row_record(r)) for r in rows]
+                batch=[self._compact(row_record(r)) for r in rows]
                 return page(batch,max_tokens,limit=limit,base_offset=offset)
             records=self._candidates(db,query,anchor,kind,status)
-        return page([compact(r) for r in records],max_tokens,offset,limit,
+        return page([self._compact(r) for r in records],max_tokens,offset,limit,
                     candidate_cap=600, capped=len(records)==600)
 
-    def prepare(self,ticket,symptoms="",max_tokens=3000,offset=0):
-        valid_id(ticket,"ticket")
+    def prepare(self,ticket,symptoms="",max_tokens=3000,offset=0,*,known_revisions=None,session_id="",generic=False):
+        self._valid_id(ticket,self.pack.case_kind)
+        known_revisions = self._known_revisions(known_revisions)
         clean_text(symptoms,1000,"symptoms")
         with self.connection() as db:
+            if session_id:
+                row=db.execute("SELECT scope,mode,finalized FROM sessions WHERE id=?",(session_id,)).fetchone()
+                if not row or row["scope"]!=ticket or row["mode"]!="investigate" or row["finalized"]:
+                    raise ValueError("Session does not match active investigation")
             groups=[]
-            for kind in ("repository","run","finding","pr","ticket"):
+            for kind in self.pack.prepare_order:
                 groups.append(self._candidates(db,symptoms,ticket,kind,"",60))
             # Traverse one additional hop through a few high-ranking historical
             # entities to recover repos whose names do not match the symptoms.
@@ -362,7 +384,7 @@ class Store:
             related = []
             for group in groups[1:]:
                 for seed in group[:3]:
-                    for repo in self._candidates(db,"",seed["id"],"repository","",5):
+                    for repo in self._candidates(db,"",seed["id"],self.pack.resource_kind,"",5):
                         if repo["id"] not in known:
                             known.add(repo["id"])
                             related.append(repo)
@@ -371,20 +393,35 @@ class Store:
             rows=[]
             for i in range(max(map(len,groups),default=0)):
                 for group in groups:
-                    if i<len(group): rows.append(compact(group[i]))
-        return page(rows,max_tokens,offset,25,ticket=ticket,candidate_cap_per_kind=60)
+                    if i<len(group): rows.append(self._compact(group[i]))
+        before=len(rows)
+        rows=[r for r in rows if known_revisions.get(r["id"])!=r["revision"]]
+        metadata={("target" if generic else "ticket"):ticket,"candidate_cap_per_kind":60}
+        if generic or known_revisions:
+            metadata["known_omitted"]=before-len(rows)
+        return page(rows,max_tokens,offset,25,**metadata)
+
+    def _known_revisions(self, values):
+        if values is None: return {}
+        if not isinstance(values,dict) or len(values)>100:
+            raise ValueError("known_revisions must contain at most 100 record IDs")
+        for key, revision in values.items():
+            self._valid_id(key)
+            if type(revision) is not int or revision<1:
+                raise ValueError("Known revisions must be positive integers")
+        return values
 
     def expand(self,ids,offset=0,max_tokens=4000):
-        ids=[valid_id(v) for v in strings(ids,25,185,"ids")]
+        ids=[self._valid_id(v) for v in strings(ids,25,185,"ids")]
         with self.connection() as db:
             rows=[]
             for rid in ids:
                 r=self._get(db,rid)
-                rows.append(compact(r,1) if r else {"id":rid,"missing":True})
+                rows.append(self._compact(r,1) if r else {"id":rid,"missing":True})
         return page(rows,max_tokens,offset,25)
 
     def read(self,record_id,offset=0,max_tokens=4000,revision=0,field="body"):
-        valid_id(record_id)
+        self._valid_id(record_id)
         if field not in {"body","digest","evidence","refs","tags"}:
             raise ValueError("Unknown field")
         if offset<0 or not 256<=max_tokens<=16000:
@@ -411,7 +448,7 @@ class Store:
     def checkpoint(self,session_id,scope,mode,state,expected_revision):
         if str(UUID(session_id))!=session_id or mode not in {"bootstrap","investigate","refresh"}:
             raise ValueError("Invalid session ID or mode")
-        if mode=="investigate": valid_id(scope,"ticket")
+        if mode=="investigate": self._valid_id(scope,self.pack.case_kind)
         else: clean_text(scope,180,"scope",True)
         if not isinstance(state,dict) or size(state)>12000:
             raise ValueError("Checkpoint must be compact JSON object <=12000 bytes")
@@ -447,5 +484,6 @@ class Store:
     def stats(self):
         with self.connection() as db:
             kinds={r[0]:r[1] for r in db.execute("SELECT kind,count(*) FROM records GROUP BY kind")}
-            repos={r[0]:r[1] for r in db.execute("SELECT status,count(*) FROM records WHERE kind='repository' GROUP BY status")}
-            return {"counts":kinds,"repository_status":repos}
+            resources={r[0]:r[1] for r in db.execute("SELECT status,count(*) FROM records WHERE kind=? GROUP BY status",(self.pack.resource_kind,))}
+            key = "repository_status" if self.pack.id=="engineering" else "resource_status"
+            return {"counts":kinds,key:resources}
