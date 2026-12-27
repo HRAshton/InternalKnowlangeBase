@@ -3,10 +3,10 @@
 !gateway/server.py
 !gateway/context_store.py
 !gateway/policy.py
+!gateway/packs.py
+!gateway/migrations.py
 !gateway/requirements.txt
 !LICENSE
 !AGENTS.md
-!skills/
-!skills/**/SKILL.md
-!templates/
-!templates/*.md
+!packs/
+!packs/**

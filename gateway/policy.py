@@ -4,16 +4,11 @@ import os
 import re
 from pathlib import Path
 from uuid import UUID
+from .packs import engineering_pack
 
-WORKFLOWS = {
-    "bootstrap": "bootstrap-catalog",
-    "discover": "discover-repositories",
-    "investigate": "investigate-ticket",
-    "analyze-pr": "analyze-pr",
-    "consolidate": "consolidate-memory",
-    "refresh": "refresh-knowledge",
-}
-TEMPLATES = {"repository", "ticket", "pr", "finding", "run", "inventory"}
+# Compatibility for offline callers; runtime workflows are pack-defined.
+WORKFLOWS = engineering_pack().workflow_files
+TEMPLATES = set(engineering_pack().template_files)
 OUTCOMES = {"complete", "partial", "blocked", "failed", "no_new_knowledge"}
 
 def validate_token(token: bytes) -> bytes:
@@ -47,16 +42,12 @@ def authorized(headers: list[tuple[bytes, bytes]], token: bytes) -> bool:
     return len(values) == 1 and hmac.compare_digest(values[0], b"Bearer " + token)
 
 def workflow_text(root: Path, name: str, include_policy: bool = True) -> str:
-    if name not in WORKFLOWS:
-        raise ValueError("Unknown workflow: choose " + ", ".join(WORKFLOWS))
-    return ((root / "AGENTS.md").read_text() + "\n\n" if include_policy else "") + (
-        root / "skills" / WORKFLOWS[name] / "SKILL.md"
-    ).read_text()
+    pack = engineering_pack()
+    return ((root / "AGENTS.md").read_text() + "\n\n" + pack.text("AGENTS.md") + "\n\n"
+            if include_policy else "") + pack.workflow(name)
 
 def template_text(root: Path, name: str) -> str:
-    if name not in TEMPLATES:
-        raise ValueError("Unknown note kind")
-    return (root / "templates" / (name + ".md")).read_text()
+    return engineering_pack().template(name)
 
 def validate_receipt(receipt: dict, expected_id: str, expected_ticket: str, *, target_key="ticket") -> None:
     if str(UUID(expected_id)) != expected_id or receipt.get("run_id") != expected_id:

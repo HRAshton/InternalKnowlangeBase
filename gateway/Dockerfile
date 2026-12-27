@@ -4,10 +4,9 @@ LABEL org.opencontainers.image.licenses="0BSD"
 WORKDIR /app
 COPY gateway/requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
-COPY gateway/server.py gateway/context_store.py gateway/policy.py /app/gateway/
+COPY gateway/server.py gateway/context_store.py gateway/policy.py gateway/packs.py gateway/migrations.py /app/gateway/
 COPY LICENSE AGENTS.md /app/
-COPY skills /app/skills
-COPY templates /app/templates
+COPY packs /app/packs
 RUN mkdir -p /data && chown 10001:10001 /data
 USER 10001:10001
 EXPOSE 8080
