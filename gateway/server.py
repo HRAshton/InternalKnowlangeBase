@@ -193,7 +193,7 @@ class HealthGate:
 
     def ready(self):
         try:
-            with closing(sqlite3.connect(self.store.path,timeout=0.5)) as conn:
+            with closing(sqlite3.connect(Path(self.store.path).resolve().as_uri()+"?mode=ro",uri=True,timeout=0.5)) as conn:
                 conn.execute("PRAGMA query_only=ON")
                 version=conn.execute("PRAGMA user_version").fetchone()[0]
                 metadata=dict(conn.execute("SELECT key,value FROM kb_metadata"))

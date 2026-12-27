@@ -45,6 +45,25 @@ def initialize_database(db, schema, pack, engineering, path):
     if version not in (0,1,2,DB_SCHEMA_VERSION):
         raise RuntimeError("Unsupported database schema version "+str(version))
     tables={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
+    # Reject incompatible layouts before creating a snapshot.
+    if tables:
+        _check_existing_layout(db,tables)
+        if version==0:
+            if "kb_metadata" in tables or pack.id!=engineering.id or pack.storage_signature!=engineering.storage_signature:
+                raise RuntimeError("Existing unversioned database belongs to engineering")
+            for kind,status in db.execute("SELECT DISTINCT kind,status FROM records"):
+                if kind not in engineering.entities or status not in engineering.entities[kind].statuses:
+                    raise RuntimeError("Unrecognized unversioned record kind/status")
+        else:
+            if "kb_metadata" not in tables:
+                raise RuntimeError("Database metadata missing")
+            metadata=dict(db.execute("SELECT key,value FROM kb_metadata"))
+            if metadata.get("pack_id")!=pack.id or metadata.get("storage_signature")!=pack.storage_signature:
+                raise RuntimeError("Database pack/schema mismatch")
+        if version<2 and "kb_tool_metrics" in tables:
+            raise RuntimeError("Unexpected metrics table")
+        if version<3 and "typed_links" in tables:
+            raise RuntimeError("Unexpected typed links table")
     # BEGIN IMMEDIATE prevents another writer from modifying the source between
     # the consistent snapshot (separate reader) and the migration. The backup
     # is published before any DDL; failure aborts startup. Fresh DBs need none.

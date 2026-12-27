@@ -31,7 +31,8 @@ The MCP endpoint is `http://127.0.0.1:8765/mcp`. For remote clients, publish it 
 | `KB_DB_PATH` | SQLite path (default: /data/context.sqlite3). |
 | `KB_PACK` | Active domain pack: engineering (default) or research. |
 | `KB_PACK_DIR` | Optional read-only mounted custom pack directory inside the container. |
-| `KB_ENABLE_UI` | Enable read-only Web UI (default: true). |
+| `KB_ENABLE_UI` | Enable read-only Web UI (default: false). |
+| `KB_UI_TOKEN` | Separate 64-character hex read-only UI token; required when UI enabled. |
 
 The Docker image does not need a token to build. Configure KB_TOKEN in your deployment platform's runtime Environment section, not Build Arguments. A changed token takes effect when the container is recreated; rebuilding the image is unnecessary.
 
@@ -45,11 +46,11 @@ Do not configure the token as a build argument or publish the knowledge base to 
 
 ## Upgrade existing deployments
 
-Instances from PR #1 and PR #2 adopt the new metadata automatically at startup. Keep the same engineering pack, volume, path and token. Back up before upgrading; see [upgrade and rollback](docs/upgrade.md). No reindexing is required.
+Instances from PR #1 and PR #2 adopt the new metadata automatically at startup. Keep the same engineering pack, volume, path and token. Startup also creates an automatic pre-migration snapshot. Back up independently before upgrading; see [upgrade and rollback](docs/upgrade.md). No reindexing is required.
 
 ## Read-only Web UI
 
-Open `http://127.0.0.1:8765/ui` (or the approved internal HTTPS domain) and enter the runtime bearer token. Inspect the resource catalog, records, historical revisions, relations, sessions and tool usage. No editing, deletion, source fetching, or extra frontend service. The token stays in page memory, not browser storage. Set `KB_ENABLE_UI=false` to disable the UI. See [observability](docs/observability.md) for proxy routing and measurement limits.
+Optionally enable the UI with `KB_ENABLE_UI=true` and set a distinct `KB_UI_TOKEN` (generate with openssl rand -hex 32). Recreate the container, open `http://127.0.0.1:8765/ui` (or the approved internal HTTPS domain) and enter the UI token. It cannot authenticate to MCP. Inspect the resource catalog, records, historical revisions, relations, sessions and tool usage. No editing, deletion, source fetching, or extra frontend service. The token stays in page memory, not browser storage. Set `KB_ENABLE_UI=false` to disable the UI. See [observability](docs/observability.md) for proxy routing and measurement limits.
 
 ## Domain packs
 
@@ -98,7 +99,7 @@ The workflows also queue newly discovered repositories for indexing. Relevant ne
 | kb_get_schema / kb_get_workflow / kb_get_template | Active schema or one workflow/template |
 | kb_search / kb_prepare | Compact ranked retrieval; optional known revisions |
 | kb_prepare_investigation | Engineering compatibility wrapper |
-| kb_expand / kb_read | Selective detail retrieval |
+| kb_expand / kb_read / kb_get_relations | Selective detail retrieval and typed relationships |
 | kb_observe_resources / kb_observe_repositories | Deduplicated discovery; engineering wrapper |
 | kb_new_run_id / kb_checkpoint / kb_sessions / kb_resume | Persistent working state |
 | kb_commit | Atomic knowledge updates and final receipt |

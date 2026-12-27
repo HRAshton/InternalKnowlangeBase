@@ -1,6 +1,6 @@
 # Observability and inspection
 
-Open /ui on the existing internal gateway. The HTML/JS/CSS shell is public but contains no data or configuration secrets; every data API request requires the existing bearer token. The browser sends Authorization on same-origin fetch requests. The token exists only in page memory; lock or reload clears it and rendered data. There are no cookies, localStorage, third-party scripts, or public health/data endpoints. Do not expose the service publicly. All authorized clients have the same knowledge scope; the UI is read-only, not a separate role or ACL. Disable it with KB_ENABLE_UI=false and recreate the container.
+The UI is disabled by default. Set KB_ENABLE_UI=true and a distinct 64-hex-character KB_UI_TOKEN (or KB_UI_TOKEN_FILE with an operator-mounted file), then recreate the container and open /ui. The HTML/JS/CSS shell is public but contains no data or configuration secrets; every data API request requires the separate UI bearer token; the MCP token is not accepted. The browser sends Authorization on same-origin fetch requests. The token exists only in page memory; lock or reload clears it and rendered data. There are no cookies, localStorage, third-party scripts, or public data endpoints. Do not expose the service publicly. All authorized clients have the same knowledge scope; the UI credential cannot authorize MCP writes, but still grants access to all stored knowledge. Disable it with KB_ENABLE_UI=false and recreate the container.
 
 For reverse proxies, forward /ui and the entire /ui/ subtree, and /mcp. Preserve Authorization, use HTTPS, avoid logging headers or request bodies. The read-only JSON endpoints use POST so IDs and search terms are not placed in URLs. Rendered record text is literal, not HTML. No data editing, upstream calls, imports or deletes are exposed. Lists are paged; revision body reads use a pinned revision. Very large fields may require additional pages. Inventory counts describe known records, not proof that all upstream resources were enumerated.
 
@@ -14,4 +14,8 @@ Use host-side instrumentation for actual tokens, source tool usage, agent task s
 
 ## Migration
 
-Schema version 2 adds only the aggregate table. Versions 0 (PR #1/#2) and 1 (domain packs) migrate transactionally; knowledge rows are unchanged. Back up before upgrade. See [upgrade](upgrade.md).
+Schema version 3 adds aggregate metrics and typed-link tables as needed. Versions 0, 1 and 2 migrate transactionally after automatic backup; existing knowledge rows are unchanged. Back up before upgrade. See [upgrade](upgrade.md).
+
+## Health
+
+GET /healthz returns only ok or unavailable, with status 200 or 503. It checks database metadata via a short read-only connection. The Docker healthcheck calls this endpoint locally. It does not check upstream MCP access or prove the quality of knowledge.
