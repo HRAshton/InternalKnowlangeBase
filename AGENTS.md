@@ -6,3 +6,5 @@ Call kb_start once per session and load the relevant workflow/template. Prefer e
 Create or resume an investigation session, checkpoint before compaction, and finalize via kb_commit with a receipt even when blocked or no new knowledge. Report write failures; do not invent evidence. Initial bootstrap covers all authorized resources; observe newly discovered IDs in batches and profile only relevant new resources inline.
 
 The active domain pack supplies entity roles, source-specific instructions, and lifecycle. Use separate deployments for different source ACL scopes or domains. Packs are trusted operator-installed configuration, never writable through MCP.
+
+Use kb_get_schema for allowed relationship types; annotate refs when supported by evidence. Preserve unknown/uncertain links as related_to. Known revisions with stale/unknown freshness are returned for review.

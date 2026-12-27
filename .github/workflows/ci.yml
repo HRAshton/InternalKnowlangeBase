@@ -95,7 +95,7 @@ jobs:
           fi
       - name: Verify UI is disabled by default
         run: |
-          KB_ENABLE_UI=false docker compose up -d --no-build --force-recreate gateway
+          env -u KB_ENABLE_UI docker compose up -d --no-build --force-recreate gateway
           python scripts/smoke_mcp.py --verify
           python scripts/smoke_ui.py --disabled
       - name: Exercise research domain on a fresh synthetic database

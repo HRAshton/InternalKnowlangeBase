@@ -49,16 +49,24 @@ class ObservabilityTests(unittest.TestCase):
         self.store.checkpoint(sid,ticket,"investigate",{"phase":"open"},0)
         with sqlite3.connect(self.path) as db:
             old={t:db.execute("SELECT * FROM "+t).fetchall() for t in ("records","history","links","discoveries","sessions","search_index")}
+            db.execute("DROP TABLE typed_links")
             db.execute("DROP TABLE kb_tool_metrics")
             db.execute("PRAGMA user_version=1")
         self.store=Store(self.path)
         with sqlite3.connect(self.path) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],2)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],3)
             for t,rows in old.items(): self.assertEqual(db.execute("SELECT * FROM "+t).fetchall(),rows)
-        self.assertEqual(overview(self.store)["schema"],2)
+        self.assertEqual(overview(self.store)["schema"],3)
         self.assertEqual(history(self.store,repo)["items"][0]["summary"],"<script>literal</script>")
         self.assertEqual(len(relations(self.store,repo)["items"]),2)
         self.assertEqual(Metrics(self.store).report()["tools"],[])
+        backups=list((self.path.parent/"migration-backups").glob("*.sqlite3"))
+        self.assertEqual(len(backups),1)
+        with sqlite3.connect(backups[0]) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],1)
+            for t,rows in old.items(): self.assertEqual(db.execute("SELECT * FROM "+t).fetchall(),rows)
+        Store(self.path)
+        self.assertEqual(len(list((self.path.parent/"migration-backups").glob("*.sqlite3"))),1)
 
 if __name__=="__main__":
     unittest.main()

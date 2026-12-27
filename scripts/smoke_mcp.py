@@ -6,6 +6,7 @@ import time
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from uuid import uuid4
+from datetime import datetime,timezone
 
 URL = os.environ.get("KB_SMOKE_URL", "http://127.0.0.1:8765/mcp")
 REPO = "repo:ci/synthetic/ledger"
@@ -98,7 +99,9 @@ def research_smoke(c):
     assert c.call("kb_commit", {"records": [{
         "id": source, "kind": "source", "status": "indexed",
         "summary": "Synthetic evidence", "evidence": ["paper1:abstract"],
-        "checked_at": "2026-01-01T00:00:00Z", "expected_revision": 1}]})["ok"]
+        "refs": [target], "relations": [{"target":target,"type":"supported_by"}],
+        "checked_at": datetime.now(timezone.utc).isoformat(), "expected_revision": 1}]})["ok"]
+    assert any(r["type"]=="supported_by" for r in c.call("kb_get_relations",{"record_id":source})["items"])
     sid = str(uuid4())
     checkpoint = c.call("kb_checkpoint", {"session_id": sid, "scope": target,
         "mode": "investigate", "state": {"phase": "analysis"}, "expected_revision": 0})
@@ -113,7 +116,7 @@ def research_smoke(c):
                "limitations": [], "finding_refs": [finding], "rejected_hypotheses": []}
     result = c.call("kb_commit", {"records": [{"id": finding, "kind": "finding",
         "status": "verified", "summary": "Synthetic finding", "refs": [source, target],
-        "evidence": ["paper1:abstract"], "checked_at": "2026-01-01T00:00:00Z",
+        "evidence": ["paper1:abstract"], "checked_at": datetime.now(timezone.utc).isoformat(),
         "expected_revision": 0}], "session_id": sid, "expected_session_revision": 1,
         "receipt": receipt})
     assert result["ok"]
@@ -159,7 +162,7 @@ def main():
         written = c.call("kb_commit", {"records": [{
             "id": REPO, "kind": "repository", "status": "indexed",
             "summary": "Synthetic ledger refund service", "body": "CI persistence fixture",
-            "evidence": ["synthetic@abc:README.md"], "checked_at": "2026-01-01T00:00:00Z",
+            "evidence": ["synthetic@abc:README.md"], "checked_at": datetime.now(timezone.utc).isoformat(),
             "source_revision": "abc", "expected_revision": 1}]})
         assert written["ok"]
     found = c.call("kb_search", {"query": "ledger", "kind": "repository", "max_tokens": 1800})
