@@ -12,3 +12,8 @@
 !packs/**
 !scripts/
 !scripts/manage_db.py
+!gateway/metrics.py
+!gateway/inspection.py
+!gateway/web_ui.py
+!gateway/ui/
+!gateway/ui/**

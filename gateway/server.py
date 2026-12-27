@@ -12,6 +12,8 @@ from .policy import authorized, load_configured_token
 from .packs import configured_pack
 from .migrations import DB_SCHEMA_VERSION
 from .context_store import Store, dumps
+from .metrics import instrument
+from .web_ui import create_ui, InspectionRouter
 
 ROOT = Path(__file__).resolve().parents[1]
 mcp = FastMCP("engineering-kb", instructions=(
@@ -29,6 +31,7 @@ def db():
     return store
 
 @mcp.tool
+@instrument(db)
 def kb_start() -> str:
     """Compact policy, active domain, schema and catalog coverage."""
     current=db()
@@ -46,6 +49,7 @@ def kb_start() -> str:
         "stats":current.stats()})
 
 @mcp.tool
+@instrument(db)
 def kb_get_schema() -> str:
     """Active entity prefixes, statuses, evidence rules and role mapping."""
     pack=db().pack
@@ -61,22 +65,26 @@ def kb_get_schema() -> str:
                   "optional":["digest","body","tags","refs","evidence","checked_at","source_revision"]}})
 
 @mcp.tool
+@instrument(db)
 def kb_get_workflow(workflow: str="investigate") -> str:
     """Load one trusted workflow from the active domain pack."""
     return db().pack.workflow(workflow)
 
 @mcp.tool
+@instrument(db)
 def kb_get_template(kind: str) -> str:
     """Load the active pack template for one kind."""
     return db().pack.template(kind)
 
 @mcp.tool
+@instrument(db)
 def kb_search(query: str="", anchor: str="", kind: str="", status: str="",
               offset: int=0, max_tokens: int=1800, limit: int=20) -> str:
     """L0 ranked compact search; empty query lists records by ID. Anchor is namespaced record ID. Continue next_offset."""
     return dumps(db().search(query,anchor,kind,status,offset,max_tokens,limit))
 
 @mcp.tool
+@instrument(db)
 def kb_prepare_investigation(ticket: str,symptoms: str="",max_tokens: int=3000,offset: int=0) -> str:
     """Engineering compatibility method: L0 related repository/ticket/PR context."""
     if db().pack.id!="engineering":
@@ -84,6 +92,7 @@ def kb_prepare_investigation(ticket: str,symptoms: str="",max_tokens: int=3000,o
     return dumps(db().prepare(ticket,symptoms,max_tokens,offset))
 
 @mcp.tool
+@instrument(db)
 def kb_prepare(target: str,query: str="",max_tokens: int=3000,offset: int=0,
                known_revisions: dict[str,int] | None=None,session_id: str="") -> str:
     """L0 context for any pack. Omit exact revisions still in context; reset after compaction. Keep filters unchanged when paging."""
@@ -91,16 +100,19 @@ def kb_prepare(target: str,query: str="",max_tokens: int=3000,offset: int=0,
         known_revisions=known_revisions,session_id=session_id,generic=True))
 
 @mcp.tool
+@instrument(db)
 def kb_expand(ids: list[str],offset: int=0,max_tokens: int=4000) -> str:
     """L1 batch digests, evidence and links for selected IDs only. Continue next_offset or request specific field."""
     return dumps(db().expand(ids,offset,max_tokens))
 
 @mcp.tool
+@instrument(db)
 def kb_read(record_id: str,offset: int=0,max_tokens: int=4000,revision: int=0,field: str="body") -> str:
     """L2 paged field read; pass returned revision to continue a stable historical version."""
     return dumps(db().read(record_id,offset,max_tokens,revision,field))
 
 @mcp.tool
+@instrument(db)
 def kb_observe_repositories(repositories: list[str],source: str="") -> str:
     """Engineering compatibility method: queue exact repository IDs."""
     if db().pack.id!="engineering":
@@ -108,32 +120,38 @@ def kb_observe_repositories(repositories: list[str],source: str="") -> str:
     return dumps(db().observe(repositories,source))
 
 @mcp.tool
+@instrument(db)
 def kb_observe_resources(resources: list[str],source: str="") -> str:
     """Queue up to 50 exact resource IDs. Empty source only for enumeration; never overwrite profiles."""
     return dumps(db().observe(resources,source))
 
 @mcp.tool
+@instrument(db)
 def kb_new_run_id() -> str:
     """Allocate a UUID for a new bootstrap, refresh or investigation session."""
     return str(uuid4())
 
 @mcp.tool
+@instrument(db)
 def kb_checkpoint(session_id: str,scope: str,mode: Literal["bootstrap","investigate","refresh"],
                   state: dict,expected_revision: int) -> str:
     """Persist working state; expected_revision=0 creates, subsequent updates use returned revision."""
     return dumps(db().checkpoint(session_id,scope,mode,state,expected_revision))
 
 @mcp.tool
+@instrument(db)
 def kb_resume(session_id: str,max_tokens: int=2000,offset: int=0) -> str:
     """Recover paged working state; checkpoint revision is returned in session header."""
     return dumps(db().resume(session_id,max_tokens,offset))
 
 @mcp.tool
+@instrument(db)
 def kb_sessions(scope: str="",mode: str="",offset: int=0,max_tokens: int=1500) -> str:
     """Find existing sessions by namespaced case or inventory scope."""
     return dumps(db().sessions(scope,mode,offset,max_tokens))
 
 @mcp.tool
+@instrument(db)
 def kb_commit(records: list[dict],session_id: str="",expected_session_revision: int=0,
               receipt: dict | None=None) -> str:
     """Atomic batch of up to 25 records; use expected_revision for each. Optional receipt atomically finalizes investigation."""
@@ -160,6 +178,8 @@ def main():
     token=load_configured_token()
     db()
     app=BearerGate(mcp.http_app(path="/mcp",transport="streamable-http"),token)
+    if os.environ.get("KB_ENABLE_UI","true").lower() in {"true","1"}:
+        app=InspectionRouter(app,create_ui(db,token))
     uvicorn.run(app,host="0.0.0.0",port=8080,access_log=False,proxy_headers=False,log_level="warning")
 
 if __name__=="__main__":

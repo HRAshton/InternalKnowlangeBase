@@ -1,7 +1,7 @@
 """Versioned, additive SQLite migrations. Never replace an existing database."""
 import sqlite3
 
-DB_SCHEMA_VERSION = 1
+DB_SCHEMA_VERSION = 2
 
 # PR #1 and PR #2 used the same unversioned physical schema.
 EXPECTED_COLUMNS = {
@@ -38,7 +38,7 @@ def _check_existing_layout(db, tables):
 def initialize_database(db, schema, pack, engineering):
     """Must run inside BEGIN IMMEDIATE; version/pack changes are atomic."""
     version=db.execute("PRAGMA user_version").fetchone()[0]
-    if version not in (0,DB_SCHEMA_VERSION):
+    if version not in (0,1,DB_SCHEMA_VERSION):
         raise RuntimeError("Unsupported database schema version "+str(version))
     tables={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
     if version==0:
@@ -57,7 +57,7 @@ def initialize_database(db, schema, pack, engineering):
         db.execute("CREATE TABLE kb_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         db.executemany("INSERT INTO kb_metadata VALUES (?,?)", [
             ("pack_id",pack.id),("storage_signature",pack.storage_signature)])
-        db.execute("PRAGMA user_version="+str(DB_SCHEMA_VERSION))
+        db.execute("PRAGMA user_version=1")
     else:
         _check_existing_layout(db,tables)
         if "kb_metadata" not in tables:
@@ -65,3 +65,20 @@ def initialize_database(db, schema, pack, engineering):
         metadata=dict(db.execute("SELECT key,value FROM kb_metadata"))
         if metadata.get("pack_id")!=pack.id or metadata.get("storage_signature")!=pack.storage_signature:
             raise RuntimeError("Database pack/schema mismatch; use the original pack or an explicit migration")
+
+    if version < 2:
+        if "kb_tool_metrics" in tables:
+            raise RuntimeError("Unexpected metrics table in older database")
+        db.execute("""CREATE TABLE kb_tool_metrics (
+            day TEXT NOT NULL, tool TEXT NOT NULL,
+            calls INTEGER NOT NULL, errors INTEGER NOT NULL,
+            request_bytes INTEGER NOT NULL, response_bytes INTEGER NOT NULL,
+            elapsed_us INTEGER NOT NULL, known_omitted INTEGER NOT NULL,
+            returned_items INTEGER NOT NULL,
+            PRIMARY KEY(day,tool))""")
+        db.execute("PRAGMA user_version=2")
+    else:
+        columns={r[1] for r in db.execute("PRAGMA table_info(kb_tool_metrics)")}
+        if columns != {"day","tool","calls","errors","request_bytes","response_bytes",
+                       "elapsed_us","known_omitted","returned_items"}:
+            raise RuntimeError("Unrecognized metrics layout")
