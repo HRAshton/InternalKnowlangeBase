@@ -29,7 +29,8 @@ jobs:
       - name: Synthetic retrieval payload benchmark
         run: python scripts/benchmark_context.py
   integration:
-    runs-on: ubuntu-latest
+    # Playwright 1.52 supports Ubuntu 24.04, not the rolling 26.04 image.
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4

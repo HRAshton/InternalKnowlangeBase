@@ -74,6 +74,50 @@ class ProductionTests(unittest.TestCase):
             self.store.commit([base|{"id":typed,"expected_revision":3,"relations":[{"target":case,"type":"invalid"}]}])
         self.assertEqual(self.store.expand([typed])["items"][0]["revision"],3)
 
+    def test_current_relations_match_pinned_revision_during_concurrent_commit(self):
+        rid="repo:demo/ws/concurrent"
+        # Reverse order deliberately: the old live projection sorted annotations,
+        # while the immutable snapshot preserved their original array order.
+        targets=[f"ticket:demo/T{i:02}-"+("x"*36) for i in reversed(range(8))]
+        base=dict(id=rid,kind="repository",status="indexed",summary="Concurrent fixture",
+                  refs=targets,evidence=["fixture"],checked_at=now(),expected_revision=0)
+        first_edges=[{"target":target,"type":"affects"} for target in targets]
+        next_edges=[{"target":target,"type":"modifies"} for target in targets]
+        self.store.commit([base|{"relations":first_edges}])
+        expected=self.store.read(rid,revision=1,field="relations")["text"]
+        self.assertEqual(self.store.read(rid,field="relations")["text"],expected)
+        writer=Store(self.path)
+        original_loads=json.loads
+        interleaved=False
+
+        def decode_then_commit(*args,**kwargs):
+            nonlocal interleaved
+            value=original_loads(*args,**kwargs)
+            if not interleaved:
+                # The SELECT has returned its row, but the reader has not yet
+                # assembled its response. Commit through a separate connection.
+                interleaved=True
+                writer.commit([base|{"expected_revision":1,"relations":next_edges}])
+            return value
+
+        with patch("gateway.context_store.json.loads",side_effect=decode_then_commit):
+            first=self.store.read(rid,field="relations",max_tokens=256)
+        self.assertTrue(interleaved)
+        self.assertEqual(first["revision"],1)
+        self.assertIsNotNone(first["next_offset"])
+        text=first["text"]
+        cursor=first["next_offset"]
+        while cursor is not None:
+            part=self.store.read(rid,field="relations",revision=1,offset=cursor,max_tokens=256)
+            self.assertEqual(part["revision"],1)
+            text+=part["text"]
+            cursor=part["next_offset"]
+        self.assertEqual(text,expected)
+        self.assertEqual(json.loads(text),first_edges)
+        latest=self.store.read(rid,field="relations")
+        self.assertEqual(latest["revision"],2)
+        self.assertEqual(json.loads(latest["text"]),next_edges)
+
     def test_stale_revision_is_not_omitted(self):
         case="ticket:demo/T1"
         rid="repo:demo/ws/one"
