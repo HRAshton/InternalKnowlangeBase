@@ -163,17 +163,10 @@ jobs:
           test "$(docker inspect --format '{{.Image}}' "$(docker compose ps -q gateway)")" = "$(docker image inspect --format '{{.Id}}' context-engine:ci)"
           test "$(docker image inspect --format '{{.Architecture}}' context-engine:ci)" = "${{ matrix.arch }}"
           mkdir -p release-assets
+      - name: Install checksum-pinned Trivy
+        run: bash scripts/install_trivy.sh
       - name: Scan the tested image
-        uses: aquasecurity/trivy-action@b6643a29fecd7f34b3597bc6acb0a98b03d33ff8 # v0.33.1
-        with:
-          image-ref: context-engine:ci
-          format: json
-          output: release-assets/trivy.json
-          scanners: vuln
-          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
-          exit-code: '0'
-          ignore-unfixed: false
-          cache: false
+        run: trivy image --image-src docker --scanners vuln --format json --severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL --exit-code 0 --output release-assets/trivy.json context-engine:ci
       - name: Enforce vulnerability policy
         run: python scripts/check_vulnerabilities.py release-assets/trivy.json
       - name: Generate SPDX SBOM for tested image
