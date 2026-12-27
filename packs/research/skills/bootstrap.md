@@ -1,0 +1,2 @@
+# Catalog research sources
+Enumerate the agreed authorized source collection; use kb_observe_resources with canonical source:<namespace>/<id> identities, then profile each pending source with title/topic, evidence locator, version/date and limitations. Use batches and kb_checkpoint in bootstrap mode; account for all pages and inaccessible sources. Do not assume completeness when enumeration is unavailable.

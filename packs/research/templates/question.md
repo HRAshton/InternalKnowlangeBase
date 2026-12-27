@@ -1,0 +1,1 @@
+Question record: id=question:<namespace>/<id>, kind=question, status=observed/verified/partial/stale. Summary states question; digest contains competing explanations and open checks. Include refs, evidence, checked_at, expected_revision.

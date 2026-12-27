@@ -1,0 +1,1 @@
+Finalize an investigate session with kb_commit receipt: {"run_id":"UUID","target":"question:demo/Q1","outcome":"partial","summary":"Question examined","evidence":[],"limitations":["Primary source unavailable"],"finding_refs":[],"rejected_hypotheses":[]}. Complete requires evidence; failures require limitations. Do not directly write run records.

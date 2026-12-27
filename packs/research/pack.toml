@@ -1,0 +1,61 @@
+format = 1
+id = "research"
+receipt_key = "target"
+discovery_summary = "Discovered source; profile pending"
+start_hint = "Catalog authorized sources; investigate research questions and record evidence, uncertainty, and competing hypotheses."
+
+[roles]
+resource = "source"
+case = "question"
+finding = "finding"
+run = "run"
+
+[retrieval]
+order = ["source","run","finding","experiment","question"]
+freshness_days = 90
+
+[entities.source]
+prefix = "source"
+statuses = ["pending","indexed","partial","failed","inaccessible","stale"]
+evidence_statuses = ["indexed"]
+preferred_statuses = ["indexed"]
+stale_statuses = ["stale"]
+
+[entities.question]
+prefix = "question"
+statuses = ["observed","verified","partial","stale"]
+evidence_statuses = ["verified"]
+preferred_statuses = ["verified"]
+stale_statuses = ["stale"]
+
+[entities.experiment]
+prefix = "experiment"
+statuses = ["observed","verified","partial","failed","stale"]
+evidence_statuses = ["verified"]
+version_statuses = ["verified"]
+preferred_statuses = ["verified"]
+stale_statuses = ["stale"]
+
+[entities.finding]
+prefix = "finding"
+statuses = ["hypothesis","verified","stale","disputed","superseded"]
+evidence_statuses = ["verified"]
+preferred_statuses = ["verified"]
+stale_statuses = ["stale","disputed","superseded"]
+
+[entities.run]
+prefix = "run"
+statuses = ["complete","partial","blocked","failed","no_new_knowledge"]
+
+[workflows]
+bootstrap = "skills/bootstrap.md"
+investigate = "skills/investigate.md"
+refresh = "skills/refresh.md"
+
+[templates]
+source = "templates/source.md"
+question = "templates/question.md"
+experiment = "templates/experiment.md"
+finding = "templates/finding.md"
+run = "templates/run.md"
+inventory = "templates/inventory.md"

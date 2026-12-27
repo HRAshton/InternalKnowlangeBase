@@ -1,0 +1,1 @@
+Experiment record: id=experiment:<namespace>/<id>@<version>, kind=experiment, status=observed/verified/partial/failed/stale. Include protocol/version, observations, limitations, evidence, checked_at, source_revision and expected_revision. Verified requires revision and evidence.

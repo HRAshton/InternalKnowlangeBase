@@ -1,0 +1,1 @@
+Source record: id=source:<namespace>/<id>, kind=source, status=pending/indexed/partial/failed/inaccessible/stale. Include concise summary, digest, tags, evidence locators, checked_at (ISO UTC), source_revision, refs, expected_revision. Indexed requires evidence and checked_at. Use observed revision 1 after queueing.
