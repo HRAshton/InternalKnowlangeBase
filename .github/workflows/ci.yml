@@ -51,6 +51,8 @@ jobs:
           docker compose up -d --no-build gateway
       - name: Authenticate and exercise live MCP
         run: python scripts/smoke_mcp.py --seed
+      - name: Verify read-only inspection API
+        run: python scripts/smoke_ui.py
       - name: Restart and verify persistence
         run: |
           docker compose restart gateway
@@ -86,6 +88,7 @@ jobs:
           docker compose -f compose.yaml -f compose.secrets.yaml down --volumes --remove-orphans
           KB_PACK=research docker compose up -d --no-build gateway
           python scripts/smoke_mcp.py --research
+          python scripts/smoke_ui.py --research
       - name: Container diagnostics on failure
         if: failure()
         run: docker compose logs --tail 100 gateway

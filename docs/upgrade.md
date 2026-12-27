@@ -1,6 +1,6 @@
 # Upgrade from PR #1 / PR #2
 
-The existing SQLite physical schema is unchanged. This release automatically adopts the known unversioned engineering database at startup, in a single BEGIN IMMEDIATE transaction. It checks table layouts and record kind/status, creates kb_metadata (pack identity and storage signature), and sets PRAGMA user_version=1. No records, revisions, links, FTS entries, session IDs, discovery queue or receipt hashes are rewritten. Repeated startup is a no-op. Unknown schema versions, unknown layouts and incompatible packs fail closed.
+The existing SQLite physical schema is unchanged. This release automatically adopts the known unversioned engineering database at startup, in a single BEGIN IMMEDIATE transaction. It checks table layouts and record kind/status, creates kb_metadata (pack identity and storage signature), and adds the separate daily metrics table, advancing PRAGMA user_version to 2. Databases already at version 1 receive only the metrics migration. No records, revisions, links, FTS entries, session IDs, discovery queue or receipt hashes are rewritten. Repeated startup is a no-op. Unknown schema versions, unknown layouts and incompatible packs fail closed.
 
 Keep KB_PACK=engineering (the default), KB_DB_PATH and the same persistent volume or bind mount, Compose project name, and runtime token. Do not run two application versions against the same volume at once. No reindexing or agent re-bootstrap is required solely for this migration.
 
@@ -8,7 +8,7 @@ Keep KB_PACK=engineering (the default), KB_DB_PATH and the same persistent volum
 
 1. Schedule a brief maintenance window; stop the old instance and take an approved consistent backup of its volume/database. The migration itself does not create an automatic backup.
 2. Update the image/code, keeping the original data mount. Start the new container; check startup logs and authenticate.
-3. Call kb_start (pack=engineering, database_schema=1, schema=2). Compare catalog counts with the pre-upgrade deployment and verify a known ticket, PR, historical revision and incomplete checkpoint.
+3. Call kb_start (pack=engineering, database_schema=2, schema=2). Compare catalog counts with the pre-upgrade deployment and verify a known ticket, PR, historical revision and incomplete checkpoint.
 4. If startup fails, retain the volume and investigate; never remove it or start with an empty replacement. The startup transaction rolls back if a migration fails.
 
 Backup/restore helper (run on a trusted admin host with access to the file, or inside the container via python /app/scripts/manage_db.py; paths must be readable/writable by the process):
