@@ -1,0 +1,1 @@
+Finding record: id=finding:<uuid>, kind=finding, status=hypothesis/verified/stale/disputed/superseded. One claim per record; summary, digest, evidence, checked_at, refs and expected_revision. Mark uncertainty explicitly.

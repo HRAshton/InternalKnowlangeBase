@@ -1,0 +1,1 @@
+Checkpoint state: phase, cursor, enumeration_complete, listed, profiled, failed, pending_checks, next_action, coverage. Use kb_checkpoint in bootstrap mode with expected session revision; actual counts only.
