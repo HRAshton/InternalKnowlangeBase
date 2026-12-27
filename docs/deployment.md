@@ -48,7 +48,7 @@ location = /mcp {
     client_max_body_size 2m;
 }
 ```
-For the optional Web UI, also proxy `/ui` and `/ui/` (including assets and API paths) to the same gateway. Keep the same origin and HTTPS; disable body/header logging for inspection requests. See [observability](observability.md). Preserve MCP/session headers. If SDK transport rejects internal Host, configure approved host handling/proxy mapping and validate. Static bearer authentication is not MCP OAuth; clients that require OAuth/OIDC need an approved identity gateway.
+Enable the UI explicitly with KB_ENABLE_UI=true and a separate KB_UI_TOKEN. For the optional Web UI, also proxy `/ui` and `/ui/` (including assets and API paths) to the same gateway. Keep the same origin and HTTPS; disable body/header logging for inspection requests. See [observability](observability.md). Preserve MCP/session headers. If SDK transport rejects internal Host, configure approved host handling/proxy mapping and validate. Static bearer authentication is not MCP OAuth; clients that require OAuth/OIDC need an approved identity gateway.
 
 One instance per identical ACL scope. No per-user ACL, upstream ACL sync, per-user audit or protection against misleading authorized writes. Enforce outbound denial at host/network layer; do not mount host home, Docker socket or corporate credentials. Log metadata only, never authorization or content. Review dependency pins and mirror approved build artifacts.
 

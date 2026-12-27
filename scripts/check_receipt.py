@@ -11,10 +11,12 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("receipt", type=Path, help="Receipt JSON read back from persisted note by trusted host")
     parser.add_argument("--run-id", required=True)
-    parser.add_argument("--ticket", required=True)
+    target=parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--ticket")
+    target.add_argument("--target")
     args = parser.parse_args()
     try:
-        validate_receipt(json.loads(args.receipt.read_text()), args.run_id, args.ticket)
+        validate_receipt(json.loads(args.receipt.read_text()), args.run_id, args.ticket or args.target, target_key="ticket" if args.ticket is not None else "target")
     except (OSError, ValueError, TypeError, AttributeError) as exc:
         print("Receipt validation failed:", exc, file=sys.stderr)
         return 1
