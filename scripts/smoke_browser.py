@@ -1,12 +1,16 @@
 """Browser-level read-only inspection regression using synthetic CI data."""
+import argparse
 import os
 from playwright.sync_api import sync_playwright, expect
 
 BASE=os.environ.get("KB_SMOKE_URL","http://127.0.0.1:8765/mcp").removesuffix("/mcp")
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--browser', choices=['chromium','firefox'], default='chromium')
+    args = parser.parse_args()
     with sync_playwright() as p:
-        browser=p.chromium.launch(headless=True)
+        browser=getattr(p,args.browser).launch(headless=True)
         page=browser.new_page()
         errors=[]
         page.on("pageerror",lambda error:errors.append(str(error)))
