@@ -10,3 +10,5 @@
 !AGENTS.md
 !packs/
 !packs/**
+!scripts/
+!scripts/manage_db.py

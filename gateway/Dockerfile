@@ -7,6 +7,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY gateway/server.py gateway/context_store.py gateway/policy.py gateway/packs.py gateway/migrations.py /app/gateway/
 COPY LICENSE AGENTS.md /app/
 COPY packs /app/packs
+COPY scripts/manage_db.py /app/scripts/manage_db.py
 RUN mkdir -p /data && chown 10001:10001 /data
 USER 10001:10001
 EXPOSE 8080

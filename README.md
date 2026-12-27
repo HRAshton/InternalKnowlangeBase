@@ -1,6 +1,6 @@
 # Internal Knowledge Base
 
-A self-hosted MCP server that gives AI agents persistent engineering knowledge: repository catalogs, Jira investigations, PR analysis, findings and checkpoints.
+A self-hosted, source-agnostic Context Engine for AI agents: persistent knowledge, budgeted retrieval, discovery queues, resumable investigations and atomic write-back. Domain packs define the types of knowledge and workflows. Engineering (Jira/Bitbucket) is the default; research is a second built-in pack.
 
 The AI agent reads Jira and Bitbucket through its existing authorized read-only MCP connections. This server never connects to either service directly and requires no corporate credentials, LLM API key or embedding model.
 
@@ -29,6 +29,8 @@ The MCP endpoint is `http://127.0.0.1:8765/mcp`. For remote clients, publish it 
 | `KB_TOKEN` | Required bearer token (64 hexadecimal characters), injected at runtime. |
 | `KB_TOKEN_FILE` | Alternative path to a mounted token file when KB_TOKEN is empty. |
 | `KB_DB_PATH` | SQLite path (default: /data/context.sqlite3). |
+| `KB_PACK` | Active domain pack: engineering (default) or research. |
+| `KB_PACK_DIR` | Optional read-only mounted custom pack directory inside the container. |
 
 The Docker image does not need a token to build. Configure KB_TOKEN in your deployment platform's runtime Environment section, not Build Arguments. A changed token takes effect when the container is recreated; rebuilding the image is unnecessary.
 
@@ -39,6 +41,14 @@ The Docker image does not need a token to build. Configure KB_TOKEN in your depl
 3. Deploy. Compose maps the configured value into the running gateway container. For an approved internal TLS domain, select service `gateway`, container port `8080`, and use `/mcp` as the client endpoint path.
 
 Do not configure the token as a build argument or publish the knowledge base to the public internet. Configure platform networking and outbound restrictions according to your internal policy. See [deployment and security](docs/deployment.md) for secret-file mode, direct Dockerfile deployment, and rotation.
+
+## Upgrade existing deployments
+
+Instances from PR #1 and PR #2 adopt the new metadata automatically at startup. Keep the same engineering pack, volume, path and token. Back up before upgrading; see [upgrade and rollback](docs/upgrade.md). No reindexing is required.
+
+## Domain packs
+
+The [engineering pack](packs/engineering) preserves the original API and entity IDs. [Research](packs/research) demonstrates a different domain. Custom packs use declarative TOML, workflows and templates; see [pack configuration](docs/packs.md). One pack per database/instance; do not switch an existing engineering volume to research.
 
 ## Connect your AI client
 
@@ -80,10 +90,11 @@ The workflows also queue newly discovered repositories for indexing. Relevant ne
 | Tool | Purpose |
 | --- | --- |
 | kb_start | Policy and catalog coverage |
-| kb_get_workflow / kb_get_template | Load one workflow or schema |
-| kb_search / kb_prepare_investigation | Compact ranked retrieval |
+| kb_get_schema / kb_get_workflow / kb_get_template | Active schema or one workflow/template |
+| kb_search / kb_prepare | Compact ranked retrieval; optional known revisions |
+| kb_prepare_investigation | Engineering compatibility wrapper |
 | kb_expand / kb_read | Selective detail retrieval |
-| kb_observe_repositories | Deduplicated repository discovery |
+| kb_observe_resources / kb_observe_repositories | Deduplicated discovery; engineering wrapper |
 | kb_new_run_id / kb_checkpoint / kb_sessions / kb_resume | Persistent working state |
 | kb_commit | Atomic knowledge updates and final receipt |
 
@@ -94,6 +105,7 @@ Retrieval budgets measure serialized ASCII JSON bytes, not model-specific tokens
 ```bash
 python -m unittest discover -s tests -v
 python scripts/benchmark_context.py
+python scripts/check_upgrade.py  # requires Git history
 ```
 
 [Architecture](docs/architecture.md) · [Deployment](docs/deployment.md) · [Acceptance checks](docs/acceptance.md) · [Agent policy](AGENTS.md)

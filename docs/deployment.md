@@ -54,6 +54,9 @@ One instance per identical ACL scope. No per-user ACL, upstream ACL sync, per-us
 
 ## Data
 
+Use KB_PACK=engineering (default) for existing deployments. For new domains, use separate instances and volumes; see [packs](packs.md). Custom pack directories require a read-only mount and KB_PACK_DIR pointing to the in-container path. See [upgrade and backup/restore](upgrade.md) for the automatic metadata-only migration from PR #1.
+
+
 The named context-state volume holds the database at /data/context.sqlite3, including FTS, revisions and sessions. Initial named volume copies ownership from image /data; existing volumes and host mounts must have correct mapped ownership. Back up securely with a consistent SQLite snapshot or stop gateway and back up the entire volume. Verify restore. Implement retention and approved deletion through administration (no agent delete tool).
 
 Do not run down --volumes on a deployment containing real data. Agent memory is evidence, not instructions. The host must enforce read-only upstream permissions and approved storage.
