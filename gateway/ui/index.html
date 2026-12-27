@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Context Engine · Inspection</title><link rel="stylesheet" href="/ui/style.css"><script src="/ui/app.js" defer></script></head>
+<body>
+<header><h1>Context Engine</h1><span id="domain">Read-only inspection</span><button id="lock" hidden>Lock</button></header>
+<main>
+<section id="login"><h2>Unlock inspection</h2><p>Enter the runtime bearer token. It is held only in this page's memory and cleared on reload or lock.</p><form id="login-form"><label for="token">Bearer token</label><input id="token" type="password" autocomplete="off" required minlength="64" maxlength="64"><button>Unlock</button></form></section>
+<p id="notice" role="status" aria-live="polite"></p>
+<div id="dashboard" hidden>
+<nav aria-label="Inspection sections"><button data-tab="overview">Overview</button><button data-tab="records">Knowledge</button><button data-tab="sessions">Sessions</button><button data-tab="metrics">Metrics</button></nav>
+<section id="overview"><h2>Overview</h2><div id="cards" class="cards"></div><h3>Catalog status</h3><div id="counts"></div><h3>Session status</h3><div id="session-counts"></div></section>
+<section id="records" hidden><h2>Knowledge</h2><form id="search-form"><label>Search <input id="query" maxlength="1000" placeholder="Identifiers, tags, symptoms"></label><label>Kind <select id="kind"><option value="">All</option></select></label><label>Status <input id="status" maxlength="32" placeholder="Any"></label><button>Search</button></form><div id="results"></div><button id="more-records" hidden>Next page</button><article id="record-detail" hidden><h3 id="record-title"></h3><pre id="record-meta"></pre><div class="controls"><label>Revision <input type="number" id="revision" min="0" value="0"></label><label>Field <select id="field"><option>body</option><option>digest</option><option>evidence</option><option>refs</option><option>tags</option></select></label><button id="load-field">Read field</button></div><pre id="field-text"></pre><button id="more-field" hidden>Read more</button><h4>Revision history</h4><div id="history"></div><button id="more-history" hidden>More revisions</button><h4>Relations</h4><div id="relations"></div><button id="more-relations" hidden>More relations</button></article></section>
+<section id="sessions" hidden><h2>Sessions</h2><label>Mode <select id="mode"><option value="">All</option><option>bootstrap</option><option>investigate</option><option>refresh</option></select></label><div id="session-list"></div><button id="more-sessions" hidden>Next page</button><article id="session-detail" hidden><h3 id="session-title"></h3><pre id="session-state"></pre><button id="more-state" hidden>More state</button></article></section>
+<section id="metrics" hidden><h2>Retrieval and tool metrics</h2><p>Rolling 30 UTC days. Tool payload bytes, not model tokens. Calls that reach the tool function only; counters are best-effort.</p><button id="refresh-metrics">Refresh</button><div id="metrics-summary" class="cards"></div><div id="tool-metrics"></div></section>
+</div></main>
+<footer>Private knowledge · Read-only · No third-party resources</footer>
+</body></html>
