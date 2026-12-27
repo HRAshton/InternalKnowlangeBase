@@ -474,11 +474,16 @@ class Store:
             if revision:
                 row=db.execute("SELECT snapshot FROM history WHERE id=? AND revision=?",(record_id,revision)).fetchone()
                 r=json.loads(row[0]) if row else None
+            elif field=="relations":
+                # Select the current revision and its immutable snapshot in one
+                # statement. Using the live typed_links projection here could
+                # mix revisions, or reorder annotations between L2 pages.
+                row=db.execute("""SELECT h.snapshot FROM records r
+                    JOIN history h ON h.id=r.id AND h.revision=r.revision
+                    WHERE r.id=?""",(record_id,)).fetchone()
+                r=json.loads(row[0]) if row else None
             else:
                 r=self._get(db,record_id)
-                if r and field=="relations":
-                    r["relations"]=[{"target":x["target"],"type":x["relation"]} for x in db.execute(
-                        "SELECT target,relation FROM typed_links WHERE source=? ORDER BY target,relation",(record_id,))]
         if r and field=="relations":
             explicit=r.get("relations",[])
             annotated={a["target"] for a in explicit}
