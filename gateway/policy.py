@@ -23,19 +23,19 @@ def load_token(path: str) -> bytes:
         raise ValueError("Cannot read KB_TOKEN_FILE") from None
     return validate_token(token)
 
-def load_configured_token() -> bytes:
-    """Use nonempty KB_TOKEN first; otherwise read KB_TOKEN_FILE. Fail closed."""
-    value = os.environ.get("KB_TOKEN", "")
+def load_configured_token(variable="KB_TOKEN") -> bytes:
+    """Use nonempty runtime token first, otherwise its mounted file."""
+    value = os.environ.get(variable, "")
     if value:
         try:
             token = value.encode("ascii")
         except UnicodeEncodeError:
             raise ValueError("MCP token must be 64 hexadecimal characters") from None
         return validate_token(token)
-    path = os.environ.get("KB_TOKEN_FILE", "")
+    path = os.environ.get(variable+"_FILE", "")
     if path:
         return load_token(path)
-    raise ValueError("Configure KB_TOKEN or KB_TOKEN_FILE")
+    raise ValueError("Configure "+variable+" or "+variable+"_FILE")
 
 def authorized(headers: list[tuple[bytes, bytes]], token: bytes) -> bool:
     values = [v for k, v in headers if k.lower() == b"authorization"]
@@ -66,3 +66,14 @@ def validate_receipt(receipt: dict, expected_id: str, expected_ticket: str, *, t
         raise ValueError("Missing failure/limitation")
     if receipt["outcome"] == "complete" and not receipt["evidence"]:
         raise ValueError("Complete run requires evidence")
+
+def configured_ui_token(mcp_token):
+    enabled=os.environ.get("KB_ENABLE_UI","false").lower()
+    if enabled not in {"true","false","1","0"}:
+        raise ValueError("KB_ENABLE_UI must be true or false")
+    if enabled in {"false","0"}:
+        return None
+    token=load_configured_token("KB_UI_TOKEN")
+    if hmac.compare_digest(token,mcp_token):
+        raise ValueError("KB_UI_TOKEN must differ from the MCP token")
+    return token

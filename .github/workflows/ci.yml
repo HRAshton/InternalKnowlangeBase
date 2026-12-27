@@ -30,7 +30,7 @@ jobs:
         run: python scripts/benchmark_context.py
   integration:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -45,6 +45,10 @@ jobs:
           token="$(openssl rand -hex 32)"
           echo "::add-mask::$token"
           echo "KB_TOKEN=$token" >> "$GITHUB_ENV"
+          ui_token="$(openssl rand -hex 32)"
+          echo "::add-mask::$ui_token"
+          echo "KB_UI_TOKEN=$ui_token" >> "$GITHUB_ENV"
+          echo "KB_ENABLE_UI=true" >> "$GITHUB_ENV"
       - name: Start prebuilt gateway using runtime environment token
         run: |
           docker compose config --quiet
@@ -53,6 +57,12 @@ jobs:
         run: python scripts/smoke_mcp.py --seed
       - name: Verify read-only inspection API
         run: python scripts/smoke_ui.py
+      - name: Install browser test dependencies
+        run: |
+          python -m pip install playwright==1.52.0
+          python -m playwright install --with-deps chromium
+      - name: Exercise browser UI
+        run: python scripts/smoke_browser.py
       - name: Restart and verify persistence
         run: |
           docker compose restart gateway
@@ -83,6 +93,11 @@ jobs:
             echo "Gateway accepted missing token"
             exit 1
           fi
+      - name: Verify UI is disabled by default
+        run: |
+          KB_ENABLE_UI=false docker compose up -d --no-build --force-recreate gateway
+          python scripts/smoke_mcp.py --verify
+          python scripts/smoke_ui.py --disabled
       - name: Exercise research domain on a fresh synthetic database
         run: |
           docker compose -f compose.yaml -f compose.secrets.yaml down --volumes --remove-orphans
