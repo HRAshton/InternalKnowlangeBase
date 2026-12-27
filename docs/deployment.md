@@ -62,3 +62,7 @@ The named context-state volume holds the database at /data/context.sqlite3, incl
 Do not run down --volumes on a deployment containing real data. Agent memory is evidence, not instructions. The host must enforce read-only upstream permissions and approved storage.
 
 When upgrading a deployment that previously ran the removed optional Basic Memory services, stop those services (remove orphan containers after backing up any required data). Old note volumes are not migrated or deleted automatically.
+
+## Registry deployment
+
+After a verified release, use compose.registry.yaml and KB_IMAGE set to the approved image digest. Preserve the Compose project and context-state volume. See [release verification and activation](release.md). Runtime tokens remain runtime-only. The optional compose.secrets.yaml override works with either source-build or registry Compose.

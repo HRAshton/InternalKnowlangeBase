@@ -1,10 +1,19 @@
 # Internal Knowledge Base
 
+[![License: 0BSD](https://img.shields.io/badge/license-0BSD-blue.svg)](LICENSE)
+[![CI](https://github.com/HRAshton/InternalKnowlangeBase/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/HRAshton/InternalKnowlangeBase/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/HRAshton/InternalKnowlangeBase)](https://github.com/HRAshton/InternalKnowlangeBase/releases)
+[![GHCR image](https://img.shields.io/badge/container-GHCR-blue?logo=docker)](https://github.com/HRAshton/InternalKnowlangeBase/pkgs/container/internalknowlangebase)
+[![REUSE compliance](https://api.reuse.software/badge/github.com/HRAshton/InternalKnowlangeBase)](https://api.reuse.software/info/github.com/HRAshton/InternalKnowlangeBase)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/HRAshton/InternalKnowlangeBase/badge)](https://scorecard.dev/viewer/?uri=github.com/HRAshton/InternalKnowlangeBase)
+[![Renovate configured](https://img.shields.io/badge/Renovate-configured-blue?logo=renovatebot)](.github/renovate.json)
+[![Codecov](https://codecov.io/gh/HRAshton/InternalKnowlangeBase/graph/badge.svg)](https://codecov.io/gh/HRAshton/InternalKnowlangeBase)
+
 A self-hosted, source-agnostic Context Engine for AI agents: persistent knowledge, budgeted retrieval, discovery queues, resumable investigations and atomic write-back. Domain packs define the types of knowledge and workflows. Engineering (Jira/Bitbucket) is the default; research is a second built-in pack.
 
 The AI agent reads its authorized sources through existing MCP tools (Jira and Bitbucket in the engineering pack). This server never connects to those sources directly and requires no corporate credentials, LLM API key or embedding model.
 
-## Quick start
+## Quick start (build from source)
 
 Requires Docker Compose v2.
 
@@ -22,11 +31,25 @@ If .env already exists, keep it and configure its KB_TOKEN instead of regenerati
 
 The MCP endpoint is `http://127.0.0.1:8765/mcp`. For remote clients, publish it behind an approved internal HTTPS reverse proxy. The SQLite database is stored in the named `context-state` volume and survives container recreation.
 
+## Deploy a published image
+
+After the first [verified release](https://github.com/HRAshton/InternalKnowlangeBase/releases), select its image digest from the release notes or `release.json`. Keep the same Compose project name and existing `context-state` volume.
+
+```bash
+# Use the actual approved digest from the release, not a placeholder.
+export KB_IMAGE=ghcr.io/hrashton/internalknowlangebase@sha256:YOUR_APPROVED_DIGEST
+docker compose -f compose.registry.yaml pull
+docker compose -f compose.registry.yaml up -d --no-build
+```
+
+Set your existing runtime token in the private .env or Dokploy Environment. For Dokploy use compose path `compose.registry.yaml` and set KB_IMAGE. See [release policy and artifact verification](docs/release.md) before changing a production instance. Source-build Compose remains supported. No release will be published from a PR.
+
 ## Runtime configuration
 
 | Environment variable | Description |
 | --- | --- |
 | `KB_TOKEN` | Required bearer token (64 hexadecimal characters), injected at runtime. |
+| `KB_IMAGE` | Approved image tag or digest, required by compose.registry.yaml only. |
 | `KB_TOKEN_FILE` | Alternative path to a mounted token file when KB_TOKEN is empty. |
 | `KB_DB_PATH` | SQLite path (default: /data/context.sqlite3). |
 | `KB_PACK` | Active domain pack: engineering (default) or research. |
@@ -119,6 +142,10 @@ python scripts/check_upgrade.py  # requires Git history
 ## Security and limitations
 
 Deploy only in an approved data-access compartment. All clients with the bearer token share the same stored knowledge; upstream ACLs are not synchronized. Do not commit real corporate data, secrets or database files. Upstream refresh is AI-driven, search is lexical/graph-based rather than semantic, and a trusted host-side gate is needed to enforce mandatory write-back when an agent ignores instructions.
+
+## Release and maintenance
+
+Renovate is configured for one grouped dependency PR on Mondays, with squash automerge only after required CI succeeds. The Thursday release workflow skips unchanged trees, tests both architectures, scans the exact images, generates SBOMs, and signs and attests their index before promoting release tags. See [release policy](docs/release.md) for activation steps. Hosted REUSE, Codecov and Scorecard badges are live only after their respective services are registered or have run; they are not certifications.
 
 ## License
 
