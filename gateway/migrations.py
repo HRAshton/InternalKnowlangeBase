@@ -1,7 +1,11 @@
 """Versioned, additive SQLite migrations. Never replace an existing database."""
 import sqlite3
+from pathlib import Path
+from datetime import datetime, timezone
+from uuid import uuid4
+from .backup import snapshot
 
-DB_SCHEMA_VERSION = 2
+DB_SCHEMA_VERSION = 3
 
 # PR #1 and PR #2 used the same unversioned physical schema.
 EXPECTED_COLUMNS = {
@@ -35,12 +39,24 @@ def _check_existing_layout(db, tables):
     if not fts or "using fts5" not in (fts[0] or "").lower():
         raise RuntimeError("Unrecognized search index")
 
-def initialize_database(db, schema, pack, engineering):
+def initialize_database(db, schema, pack, engineering, path):
     """Must run inside BEGIN IMMEDIATE; version/pack changes are atomic."""
     version=db.execute("PRAGMA user_version").fetchone()[0]
-    if version not in (0,1,DB_SCHEMA_VERSION):
+    if version not in (0,1,2,DB_SCHEMA_VERSION):
         raise RuntimeError("Unsupported database schema version "+str(version))
     tables={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
+    # BEGIN IMMEDIATE prevents another writer from modifying the source between
+    # the consistent snapshot (separate reader) and the migration. The backup
+    # is published before any DDL; failure aborts startup. Fresh DBs need none.
+    if version < DB_SCHEMA_VERSION and tables:
+        _check_existing_layout(db,tables)
+        source=Path(path).resolve(strict=True)
+        directory=source.parent/"migration-backups"
+        directory.mkdir(mode=0o700,exist_ok=True)
+        if directory.is_symlink() or not directory.is_dir() or directory.stat().st_mode & 0o077:
+            raise RuntimeError("Migration backup directory must be a private directory")
+        stamp=datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        snapshot(source,directory/(source.name+".v"+str(version)+"."+stamp+"."+uuid4().hex+".sqlite3"))
     if version==0:
         if tables:
             _check_existing_layout(db,tables)
@@ -82,3 +98,15 @@ def initialize_database(db, schema, pack, engineering):
         if columns != {"day","tool","calls","errors","request_bytes","response_bytes",
                        "elapsed_us","known_omitted","returned_items"}:
             raise RuntimeError("Unrecognized metrics layout")
+
+    if version < 3:
+        if "typed_links" in tables:
+            raise RuntimeError("Unexpected typed links in older database")
+        db.execute("""CREATE TABLE typed_links (
+            source TEXT NOT NULL,target TEXT NOT NULL,relation TEXT NOT NULL,
+            PRIMARY KEY(source,target,relation))""")
+        db.execute("CREATE INDEX typed_links_target ON typed_links(target,source)")
+        db.execute("PRAGMA user_version=3")
+    else:
+        if {r[1] for r in db.execute("PRAGMA table_info(typed_links)")} != {"source","target","relation"}:
+            raise RuntimeError("Unrecognized typed links layout")

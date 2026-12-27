@@ -149,6 +149,25 @@ def validate_record(data, allow_run=False, pack=None):
         source_revision=clean_text(data.get("source_revision", ""), 180, "source_revision"),
         expected_revision=expected,
     )
+    if "relations" in data:
+        raw=data["relations"]
+        if not isinstance(raw,list) or len(raw)>40:
+            raise ValueError("At most 40 typed relations")
+        seen=set()
+        relations=[]
+        for edge in raw:
+            if not isinstance(edge,dict) or set(edge)!={"target","type"}:
+                raise ValueError("Relation requires target and type")
+            target=valid_id(edge["target"],pack=pack)
+            relation=edge["type"]
+            if target==record["id"] or target not in record["refs"]:
+                raise ValueError("Typed relation target must be a distinct ID in refs")
+            if not isinstance(relation,str) or relation not in pack.relation_weights:
+                raise ValueError("Unknown relation type")
+            if (target,relation) not in seen:
+                seen.add((target,relation))
+                relations.append({"target":target,"type":relation})
+        record["relations"]=relations
     if record["status"] in entity.evidence_statuses and (not record["evidence"] or not record["checked_at"]):
         raise ValueError("Verified/indexed records require evidence and checked_at")
     if record["status"] in entity.version_statuses and not record["source_revision"]:
@@ -185,7 +204,7 @@ class Store:
         self.path = str(Path(path))
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         with self.connection(write=True) as db:
-            initialize_database(db, SCHEMA, self.pack, default_pack())
+            initialize_database(db, SCHEMA, self.pack, default_pack(), self.path)
 
     def _valid_id(self, value, kind=None):
         return valid_id(value, kind, self.pack)
@@ -229,11 +248,24 @@ class Store:
         if current and current["kind"] == self.pack.run_kind:
             raise ValueError("Finalized run is immutable")
         record.update(revision=actual + 1, updated_at=now())
+        # Explicit relations replace annotations; old clients preserve types for
+        # refs they keep. Untyped links are implicitly related_to.
+        annotations=record.pop("relations",None)
+        if annotations is None:
+            annotations=[{"target":r["target"],"type":r["relation"]} for r in db.execute(
+                "SELECT target,relation FROM typed_links WHERE source=? ORDER BY target,relation",(record["id"],))
+                if r["target"] in record["refs"]]
+        annotations=[a for a in annotations if a["type"]!="related_to"]
         stored = {k: dumps(v) if k in {"tags", "refs", "evidence"} else v for k,v in record.items()}
         cols = ",".join(stored)
         params = ",".join("?" for _ in stored)
         db.execute("INSERT OR REPLACE INTO records (" + cols + ") VALUES (" + params + ")", tuple(stored.values()))
+        if annotations:
+            record["relations"]=annotations
         db.execute("INSERT INTO history VALUES (?,?,?)", (record["id"],record["revision"],dumps(record)))
+        db.execute("DELETE FROM typed_links WHERE source=?",(record["id"],))
+        db.executemany("INSERT INTO typed_links VALUES (?,?,?)",
+            [(record["id"],a["target"],a["type"]) for a in annotations])
         db.execute("DELETE FROM links WHERE source=?", (record["id"],))
         db.executemany("INSERT INTO links VALUES (?,?)", [(record["id"],ref) for ref in record["refs"]])
         db.execute("DELETE FROM search_index WHERE id=?", (record["id"],))
@@ -323,6 +355,8 @@ class Store:
             where.append("status=?"); args.append(status)
         filt=(" AND "+" AND ".join(where)) if where else ""
         candidates={}
+        weights=self.pack.ranking
+        edge_weights={}
         def collect(rows, boost):
             for i,row in enumerate(rows):
                 r=row_record(row)
@@ -330,19 +364,23 @@ class Store:
                 candidates[r["id"]]=(r,max(score,candidates.get(r["id"],(None,0))[1]))
         if anchor:
             self._valid_id(anchor)
-            collect(db.execute("SELECT * FROM records WHERE id=?"+filt,(anchor,*args)),120)
-            collect(db.execute("SELECT r.* FROM records r WHERE (r.id IN (SELECT source FROM links WHERE target=?) OR r.id IN (SELECT target FROM links WHERE source=?) OR r.id IN (SELECT repo FROM discoveries WHERE source=?))"+filt+" ORDER BY r.id LIMIT ?",(anchor,anchor,anchor,*args,cap)),90)
+            collect(db.execute("SELECT * FROM records WHERE id=?"+filt,(anchor,*args)),weights["exact"])
+            for edge in db.execute("SELECT source,target,relation FROM typed_links WHERE source=? OR target=?",(anchor,anchor)):
+                other=edge["target"] if edge["source"]==anchor else edge["source"]
+                weight=self.pack.relation_weights.get(edge["relation"],0)
+                edge_weights[other]=max(weight,edge_weights.get(other,weight))
+            collect(db.execute("SELECT r.* FROM records r WHERE (r.id IN (SELECT source FROM links WHERE target=?) OR r.id IN (SELECT target FROM links WHERE source=?) OR r.id IN (SELECT repo FROM discoveries WHERE source=?))"+filt+" ORDER BY r.id LIMIT ?",(anchor,anchor,anchor,*args,cap)),weights["linked"])
         tokens=re.findall(r"[^\W_]+",query.casefold(),re.UNICODE)[:32]
         if tokens:
             expression=" OR ".join('"'+t+'"' for t in dict.fromkeys(tokens))
-            collect(db.execute("SELECT r.* FROM search_index s JOIN records r ON r.id=s.id WHERE search_index MATCH ?"+filt+" ORDER BY bm25(search_index,0,5,4,2,1,3,4),r.id LIMIT ?",(expression,*args,cap)),40)
+            collect(db.execute("SELECT r.* FROM search_index s JOIN records r ON r.id=s.id WHERE search_index MATCH ?"+filt+" ORDER BY bm25(search_index,0,5,4,2,1,3,4),r.id LIMIT ?",(expression,*args,cap)),weights["lexical"])
         if not query and not anchor:
             collect(db.execute("SELECT * FROM records WHERE 1=1"+filt+" ORDER BY id LIMIT ?",(*args,cap)),0)
         def rank(pair):
             r,s=pair
-            quality = 6 if r["status"] in self.pack.entities[r["kind"]].preferred_statuses and r["evidence"] else 0
-            stale = 4 if freshness(r,self.pack) in ({"review_due"} | self.pack.entities[r["kind"]].stale_statuses) else 0
-            return (-(s+quality-stale),r["id"])
+            quality = weights["verified"] if r["status"] in self.pack.entities[r["kind"]].preferred_statuses and r["evidence"] else 0
+            stale = weights["stale_penalty"] if freshness(r,self.pack) in ({"review_due"} | self.pack.entities[r["kind"]].stale_statuses) else 0
+            return (-(s+quality-stale+edge_weights.get(r["id"],0)),r["id"])
         return [r for r,_ in sorted(candidates.values(),key=rank)][:cap]
 
     def search(self,query="",anchor="",kind="",status="",offset=0,max_tokens=2000,limit=20):
@@ -395,7 +433,7 @@ class Store:
                 for group in groups:
                     if i<len(group): rows.append(self._compact(group[i]))
         before=len(rows)
-        rows=[r for r in rows if known_revisions.get(r["id"])!=r["revision"]]
+        rows=[r for r in rows if known_revisions.get(r["id"])!=r["revision"] or r["freshness"]!="recent"]
         metadata={("target" if generic else "ticket"):ticket,"candidate_cap_per_kind":60}
         if generic or known_revisions:
             metadata["known_omitted"]=before-len(rows)
@@ -417,12 +455,18 @@ class Store:
             rows=[]
             for rid in ids:
                 r=self._get(db,rid)
-                rows.append(self._compact(r,1) if r else {"id":rid,"missing":True})
+                if r:
+                    item=self._compact(r,1)
+                    # Keep legacy L1 payloads compact; typed details are available
+                    # via kb_read(field="relations") and kb_get_relations.
+                    rows.append(item)
+                else:
+                    rows.append({"id":rid,"missing":True})
         return page(rows,max_tokens,offset,25)
 
     def read(self,record_id,offset=0,max_tokens=4000,revision=0,field="body"):
         self._valid_id(record_id)
-        if field not in {"body","digest","evidence","refs","tags"}:
+        if field not in {"body","digest","evidence","refs","tags","relations"}:
             raise ValueError("Unknown field")
         if offset<0 or not 256<=max_tokens<=16000:
             raise ValueError("Invalid offset or budget")
@@ -432,6 +476,13 @@ class Store:
                 r=json.loads(row[0]) if row else None
             else:
                 r=self._get(db,record_id)
+                if r and field=="relations":
+                    r["relations"]=[{"target":x["target"],"type":x["relation"]} for x in db.execute(
+                        "SELECT target,relation FROM typed_links WHERE source=? ORDER BY target,relation",(record_id,))]
+        if r and field=="relations":
+            explicit=r.get("relations",[])
+            annotated={a["target"] for a in explicit}
+            r["relations"]=explicit+[{"target":target,"type":"related_to"} for target in r["refs"] if target not in annotated]
         if not r: return bounded({"id":record_id,"missing":True},max_tokens)
         content=r[field] if isinstance(r[field],str) else dumps(r[field])
         if offset>len(content): raise ValueError("Offset outside field")

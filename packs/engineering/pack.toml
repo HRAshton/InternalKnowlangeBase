@@ -62,3 +62,12 @@ pr = "templates/pr.md"
 finding = "templates/finding.md"
 run = "templates/run.md"
 inventory = "templates/inventory.md"
+
+[relations]
+affects = 12
+modifies = 12
+resolved_by = 16
+depends_on = 8
+supported_by = 10
+contradicts = 10
+supersedes = 6
