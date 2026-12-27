@@ -18,7 +18,9 @@ class Metrics:
                known_omitted=0, returned_items=0):
         day=datetime.now(timezone.utc).date()
         cutoff=(day-timedelta(days=RETENTION_DAYS-1)).isoformat()
-        with self.store.connection(write=True) as db:
+        db=sqlite3.connect(self.store.path,timeout=0.1)
+        try:
+            db.execute("BEGIN IMMEDIATE")
             db.execute("""INSERT INTO kb_tool_metrics VALUES (?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(day,tool) DO UPDATE SET
                   calls=calls+excluded.calls, errors=errors+excluded.errors,
@@ -30,6 +32,9 @@ class Metrics:
                 (day.isoformat(),tool,1,int(error),request_bytes,response_bytes,
                  elapsed_us,known_omitted,returned_items))
             db.execute("DELETE FROM kb_tool_metrics WHERE day < ?",(cutoff,))
+            db.commit()
+        finally:
+            db.close()
 
     def report(self):
         cutoff=(datetime.now(timezone.utc).date()-timedelta(days=RETENTION_DAYS-1)).isoformat()
