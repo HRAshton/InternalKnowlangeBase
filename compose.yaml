@@ -6,6 +6,8 @@ services:
     environment:
       KB_TOKEN: "${KB_TOKEN:-}"
       KB_DB_PATH: /data/context.sqlite3
+      KB_PACK: "${KB_PACK:-engineering}"
+      KB_PACK_DIR: "${KB_PACK_DIR:-}"
     expose: ["8080"]
     ports: ["127.0.0.1:8765:8080"]
     volumes: ["context-state:/data"]
