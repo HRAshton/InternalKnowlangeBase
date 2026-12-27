@@ -29,6 +29,6 @@ immutable "sha-$GITHUB_SHA"
 docker buildx imagetools create -t "$IMAGE:$series" -t "$IMAGE:latest" "$IMAGE@$DIGEST"
 test "$(digest_for "$IMAGE:$series")" = "$DIGEST"
 test "$(digest_for "$IMAGE:latest")" = "$DIGEST"
-notes="Verified multi-architecture OCI image: `$IMAGE@$DIGEST` (linux/amd64, linux/arm64). Pin the digest in production. See docs/release.md for verification and upgrade/rollback instructions."
+notes="Verified multi-architecture OCI image: $IMAGE@$DIGEST (linux/amd64, linux/arm64). Pin the digest in production. See docs/release.md for verification and upgrade/rollback instructions."
 gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --generate-notes --notes "$notes" \
     release/release.json release/sbom-amd64.spdx.json release/sbom-arm64.spdx.json release/SHA256SUMS
