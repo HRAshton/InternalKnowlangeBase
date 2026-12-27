@@ -1,0 +1,5 @@
+version = 1
+[[annotations]]
+path = ["*", "**/*", ".*", ".github/**", ".github/workflows/**"]
+SPDX-FileCopyrightText = "2026 Internal Knowledge Base contributors"
+SPDX-License-Identifier = "0BSD"

@@ -1,0 +1,6 @@
+# Tooling only; never installed in the production image.
+ruff==0.11.13
+coverage==7.8.2
+pip-audit==2.9.0
+mypy==1.16.1
+playwright==1.52.0

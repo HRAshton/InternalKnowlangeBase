@@ -1,9 +1,9 @@
-FROM python:3.12-slim
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 LABEL org.opencontainers.image.licenses="0BSD"
 WORKDIR /app
 COPY gateway/requirements.txt /app/requirements.txt
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt && pip check
 COPY gateway/server.py gateway/context_store.py gateway/policy.py gateway/packs.py gateway/migrations.py gateway/backup.py gateway/metrics.py gateway/inspection.py gateway/web_ui.py /app/gateway/
 COPY gateway/ui /app/gateway/ui
 COPY LICENSE AGENTS.md /app/
