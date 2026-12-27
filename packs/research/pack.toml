@@ -59,3 +59,10 @@ experiment = "templates/experiment.md"
 finding = "templates/finding.md"
 run = "templates/run.md"
 inventory = "templates/inventory.md"
+
+[relations]
+supported_by = 15
+contradicts = 12
+derived_from = 8
+replicates = 10
+supersedes = 6

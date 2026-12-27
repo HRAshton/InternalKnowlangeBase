@@ -38,6 +38,8 @@ class Pack:
     freshness_days: int
     discovery_summary: str
     start_hint: str
+    relation_weights: dict
+    ranking: dict
 
     @property
     def storage_signature(self):
@@ -122,6 +124,26 @@ def load_pack(path):
     days=data["retrieval"].get("freshness_days",30)
     if type(days) is not int or not 1<=days<=3650:
         raise ValueError("Invalid freshness_days")
+    # Relation names remain readable even if an operator later removes a
+    # weight from the manifest. Only configured names can be newly asserted.
+    weights={"related_to":0}
+    raw_weights=data.get("relations",{})
+    if not isinstance(raw_weights,dict) or len(raw_weights)>32:
+        raise ValueError("Invalid relations")
+    for name,weight in raw_weights.items():
+        if not NAME.fullmatch(name) or name=="related_to" or type(weight) is not int or not -20<=weight<=20:
+            raise ValueError("Invalid relation weight")
+        weights[name]=weight
+    ranking={"exact":120,"linked":90,"lexical":40,"verified":6,"stale_penalty":4}
+    overrides=data["retrieval"].get("ranking",{})
+    if not isinstance(overrides,dict) or not set(overrides)<=set(ranking):
+        raise ValueError("Invalid ranking configuration")
+    for name,value in overrides.items():
+        if type(value) is not int or not 0<=value<=200:
+            raise ValueError("Invalid ranking weight")
+        ranking[name]=value
+    if not ranking["exact"] > ranking["linked"]+20 or not ranking["linked"] > ranking["lexical"]+20:
+        raise ValueError("Ranking must preserve exact > linked > lexical priority")
     workflows=data["workflows"]; templates=data["templates"]
     for mapping in (workflows,templates):
         if not isinstance(mapping,dict) or not all(NAME.fullmatch(k) and isinstance(v,str) for k,v in mapping.items()):
@@ -132,7 +154,7 @@ def load_pack(path):
     if not isinstance(summary,str) or not 1<=len(summary)<=180 or not isinstance(hint,str) or not 1<=len(hint)<=1000:
         raise ValueError("Invalid pack hints")
     pack=Pack(ident,root,entities,resource,case,finding,run,key,order,
-              workflows,templates,days,summary,hint)
+              workflows,templates,days,summary,hint,weights,ranking)
     for file in ["AGENTS.md",*workflows.values(),*templates.values()]:
         pack.text(file)
     return pack

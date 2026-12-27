@@ -27,13 +27,14 @@ def history(store,record_id,offset=0):
             items.append({k:data[k] for k in ("revision","status","summary","updated_at")})
     return page(items,12000,limit=20,base_offset=offset)
 
-def relations(store,record_id,offset=0):
+def relations(store,record_id,offset=0,max_tokens=12000):
     store._valid_id(record_id)
     if type(offset) is not int or offset<0: raise ValueError("Invalid offset")
     with store.connection() as db:
-        rows=db.execute("""SELECT source,target,'reference' AS origin FROM links
-            WHERE source=? OR target=?
-            UNION SELECT source,repo AS target,'discovery' AS origin FROM discoveries
-            WHERE source=? OR repo=? ORDER BY source,target,origin LIMIT 21 OFFSET ?""",
+        rows=db.execute("""SELECT l.source,l.target,'reference' AS origin,COALESCE(t.relation,'related_to') AS type FROM links l
+            LEFT JOIN typed_links t ON t.source=l.source AND t.target=l.target
+            WHERE l.source=? OR l.target=?
+            UNION SELECT source,repo AS target,'discovery' AS origin,'related_to' AS type FROM discoveries
+            WHERE source=? OR repo=? ORDER BY source,target,origin,type LIMIT 21 OFFSET ?""",
             (record_id,record_id,record_id,record_id,offset))
-        return page([dict(r) for r in rows],12000,limit=20,base_offset=offset)
+        return page([dict(r) for r in rows],max_tokens,limit=20,base_offset=offset)
