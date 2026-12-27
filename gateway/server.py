@@ -1,5 +1,7 @@
 """Compact MCP interface; no generic unbounded note/search tool responses."""
 import os
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
@@ -8,12 +10,14 @@ import uvicorn
 from fastmcp import FastMCP
 from starlette.responses import PlainTextResponse
 
-from .policy import authorized, load_configured_token
+from .policy import authorized, load_configured_token, configured_ui_token
 from .packs import configured_pack
 from .migrations import DB_SCHEMA_VERSION
 from .context_store import Store, dumps
 from .metrics import instrument
 from .web_ui import create_ui, InspectionRouter
+from .inspection import relations
+from starlette.concurrency import run_in_threadpool
 
 ROOT = Path(__file__).resolve().parents[1]
 mcp = FastMCP("engineering-kb", instructions=(
@@ -61,8 +65,9 @@ def kb_get_schema() -> str:
                        "source_revision_required":sorted(v.version_statuses)}
                     for k,v in pack.entities.items()},
         "workflows":list(pack.workflow_files),"templates":list(pack.template_files),
+        "relation_types":sorted(pack.relation_weights),
         "fields":{"required":["id","kind","status","summary","expected_revision"],
-                  "optional":["digest","body","tags","refs","evidence","checked_at","source_revision"]}})
+                  "optional":["digest","body","tags","refs","evidence","checked_at","source_revision","relations"]}})
 
 @mcp.tool
 @instrument(db)
@@ -95,7 +100,7 @@ def kb_prepare_investigation(ticket: str,symptoms: str="",max_tokens: int=3000,o
 @instrument(db)
 def kb_prepare(target: str,query: str="",max_tokens: int=3000,offset: int=0,
                known_revisions: dict[str,int] | None=None,session_id: str="") -> str:
-    """L0 context for any pack. Omit exact revisions still in context; reset after compaction. Keep filters unchanged when paging."""
+    """L0 context. Omit only matching, recent revisions still in context; reset after compaction. Keep filters unchanged when paging."""
     return dumps(db().prepare(target,query,max_tokens,offset,
         known_revisions=known_revisions,session_id=session_id,generic=True))
 
@@ -110,6 +115,12 @@ def kb_expand(ids: list[str],offset: int=0,max_tokens: int=4000) -> str:
 def kb_read(record_id: str,offset: int=0,max_tokens: int=4000,revision: int=0,field: str="body") -> str:
     """L2 paged field read; pass returned revision to continue a stable historical version."""
     return dumps(db().read(record_id,offset,max_tokens,revision,field))
+
+@mcp.tool
+@instrument(db)
+def kb_get_relations(record_id: str,offset: int=0,max_tokens: int=3000) -> str:
+    """Paged incoming/outgoing references with relation type and origin."""
+    return dumps(relations(db(),record_id,offset,max_tokens))
 
 @mcp.tool
 @instrument(db)
@@ -174,12 +185,38 @@ class BearerGate:
             return await send({"type":"websocket.close","code":1008})
         return await self.app(scope,receive,send)
 
+class HealthGate:
+    """Minimal unauthenticated readiness; no schema, paths or knowledge disclosed."""
+    def __init__(self,app,store):
+        self.app=app
+        self.store=store
+
+    def ready(self):
+        try:
+            with closing(sqlite3.connect(self.store.path,timeout=0.5)) as conn:
+                conn.execute("PRAGMA query_only=ON")
+                version=conn.execute("PRAGMA user_version").fetchone()[0]
+                metadata=dict(conn.execute("SELECT key,value FROM kb_metadata"))
+                return (version==DB_SCHEMA_VERSION and metadata.get("pack_id")==self.store.pack.id
+                        and metadata.get("storage_signature")==self.store.pack.storage_signature)
+        except (OSError,sqlite3.Error):
+            return False
+
+    async def __call__(self,scope,receive,send):
+        if scope["type"]=="http" and scope.get("path")=="/healthz" and scope.get("method") in {"GET","HEAD"}:
+            ready=await run_in_threadpool(self.ready)
+            return await PlainTextResponse("ok" if ready else "unavailable",200 if ready else 503,
+                headers={"Cache-Control":"no-store"})(scope,receive,send)
+        return await self.app(scope,receive,send)
+
 def main():
     token=load_configured_token()
-    db()
+    ui_token=configured_ui_token(token)
+    store=db()
     app=BearerGate(mcp.http_app(path="/mcp",transport="streamable-http"),token)
-    if os.environ.get("KB_ENABLE_UI","true").lower() in {"true","1"}:
-        app=InspectionRouter(app,create_ui(db,token))
+    if ui_token is not None:
+        app=InspectionRouter(app,create_ui(db,ui_token))
+    app=HealthGate(app,store)
     uvicorn.run(app,host="0.0.0.0",port=8080,access_log=False,proxy_headers=False,log_level="warning")
 
 if __name__=="__main__":

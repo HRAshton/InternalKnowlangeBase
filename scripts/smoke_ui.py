@@ -6,7 +6,8 @@ from urllib.error import HTTPError
 from urllib.request import Request,urlopen
 
 BASE=os.environ.get("KB_SMOKE_URL","http://127.0.0.1:8765/mcp").removesuffix("/mcp")
-TOKEN=os.environ["KB_TOKEN"]
+TOKEN=os.environ["KB_UI_TOKEN"]
+MCP_TOKEN=os.environ["KB_TOKEN"]
 
 def request(path,data=None,token=None):
     headers={}
@@ -32,7 +33,25 @@ def rejected(op,data,token,status):
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--research",action="store_true")
+    p.add_argument("--disabled",action="store_true")
     args=p.parse_args()
+    health,_=request("/healthz")
+    assert health==b"ok"
+    if args.disabled:
+        try:
+            request("/ui",token=TOKEN)
+        except HTTPError as e:
+            assert e.code in (401,404)
+        else:
+            raise AssertionError("UI exposed while disabled")
+        return
+    # The UI credential must not authorize the MCP endpoint.
+    try:
+        request("/mcp",{},TOKEN)
+    except HTTPError as e:
+        assert e.code==401
+    else:
+        raise AssertionError("UI credential accepted by MCP")
     kind="source" if args.research else "repository"
     record="source:ci/paper1" if args.research else "repo:ci/synthetic/ledger"
     html,headers=request("/ui")
@@ -45,10 +64,11 @@ def main():
     for op in ("overview","search","record","field","history","relations","sessions","session","metrics"):
         rejected(op,{"id":record},None,401)
         rejected(op,{"id":record},"incorrect",401)
+        rejected(op,{"id":record},MCP_TOKEN,401)
     rejected("commit",{"records":[]},TOKEN,400)
     info=api("overview")
     assert info["pack"]==("research" if args.research else "engineering")
-    assert info["schema"]==2
+    assert info["schema"]==3
     results=api("search",{"kind":kind})
     assert any(r["id"]==record for r in results["items"])
     assert api("record",{"id":record})["items"][0]["revision"]==2

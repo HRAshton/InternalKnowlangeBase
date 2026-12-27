@@ -62,7 +62,7 @@ async function loadHistory(offset=0){
 async function loadRelations(offset=0){
  const id=recordId;const v=await api("relations",{id,offset});if(recordId!==id)return;
  relationNext=v.next_offset;next("more-relations",relationNext);
- table("relations",[["From",r=>action(r.source,()=>openRecord(r.source))],["To",r=>action(r.target,()=>openRecord(r.target))],["Origin",r=>r.origin]],v.items);
+ table("relations",[["From",r=>action(r.source,()=>openRecord(r.source))],["To",r=>action(r.target,()=>openRecord(r.target))],["Type",r=>r.type],["Origin",r=>r.origin]],v.items);
 }
 async function sessions(offset=0){
  $("session-detail").hidden=true;sessionId="";
