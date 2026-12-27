@@ -2,7 +2,7 @@
 
 A self-hosted, source-agnostic Context Engine for AI agents: persistent knowledge, budgeted retrieval, discovery queues, resumable investigations and atomic write-back. Domain packs define the types of knowledge and workflows. Engineering (Jira/Bitbucket) is the default; research is a second built-in pack.
 
-The AI agent reads Jira and Bitbucket through its existing authorized read-only MCP connections. This server never connects to either service directly and requires no corporate credentials, LLM API key or embedding model.
+The AI agent reads its authorized sources through existing MCP tools (Jira and Bitbucket in the engineering pack). This server never connects to those sources directly and requires no corporate credentials, LLM API key or embedding model.
 
 ## Quick start
 

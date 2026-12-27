@@ -81,6 +81,11 @@ jobs:
             echo "Gateway accepted missing token"
             exit 1
           fi
+      - name: Exercise research domain on a fresh synthetic database
+        run: |
+          docker compose -f compose.yaml -f compose.secrets.yaml down --volumes --remove-orphans
+          KB_PACK=research docker compose up -d --no-build gateway
+          python scripts/smoke_mcp.py --research
       - name: Container diagnostics on failure
         if: failure()
         run: docker compose logs --tail 100 gateway

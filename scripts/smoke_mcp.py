@@ -5,6 +5,7 @@ import os
 import time
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+from uuid import uuid4
 
 URL = os.environ.get("KB_SMOKE_URL", "http://127.0.0.1:8765/mcp")
 REPO = "repo:ci/synthetic/ledger"
@@ -84,11 +85,47 @@ def wait_for_auth():
             raise RuntimeError("Unauthenticated MCP request succeeded")
     raise RuntimeError("Gateway did not become ready")
 
+def research_smoke(c):
+    source = "source:ci/paper1"
+    target = "question:ci/Q1"
+    finding = "finding:ci/F1"
+    start = c.call("kb_start", {})
+    assert start["pack"] == "research"
+    schema = c.call("kb_get_schema", {})
+    assert schema["roles"]["resource"] == "source"
+    assert schema["receipt_key"] == "target"
+    assert c.call("kb_observe_resources", {"resources": [source], "source": target})["new"] == 1
+    assert c.call("kb_commit", {"records": [{
+        "id": source, "kind": "source", "status": "indexed",
+        "summary": "Synthetic evidence", "evidence": ["paper1:abstract"],
+        "checked_at": "2026-01-01T00:00:00Z", "expected_revision": 1}]})["ok"]
+    sid = str(uuid4())
+    checkpoint = c.call("kb_checkpoint", {"session_id": sid, "scope": target,
+        "mode": "investigate", "state": {"phase": "analysis"}, "expected_revision": 0})
+    packet = c.call("kb_prepare", {"target": target, "query": "evidence", "session_id": sid})
+    assert any(item["id"] == source for item in packet["items"])
+    delta = c.call("kb_prepare", {"target": target, "query": "evidence", "session_id": sid,
+                                 "known_revisions": {source: 2}})
+    assert delta["known_omitted"] >= 1
+    assert all(item["id"] != source for item in delta["items"])
+    receipt = {"run_id": sid, "target": target, "outcome": "complete",
+               "summary": "Synthetic research checked", "evidence": ["paper1:abstract"],
+               "limitations": [], "finding_refs": [finding], "rejected_hypotheses": []}
+    result = c.call("kb_commit", {"records": [{"id": finding, "kind": "finding",
+        "status": "verified", "summary": "Synthetic finding", "refs": [source, target],
+        "evidence": ["paper1:abstract"], "checked_at": "2026-01-01T00:00:00Z",
+        "expected_revision": 0}], "session_id": sid, "expected_session_revision": 1,
+        "receipt": receipt})
+    assert result["ok"]
+    assert json.loads(c.call("kb_read", {"record_id": result["run_id"]})["text"]) == receipt
+    print("Research pack: schema, generic discovery, retrieval delta and final receipt passed.")
+
 def main():
     parser = argparse.ArgumentParser()
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--seed", action="store_true")
     mode.add_argument("--verify", action="store_true")
+    mode.add_argument("--research", action="store_true")
     args = parser.parse_args()
     token = os.environ["KB_TOKEN"]
     wait_for_auth()
@@ -112,6 +149,10 @@ def main():
     assert required <= tools
     assert "delete_note" not in tools
     assert c.call("kb_start", {})["schema"] == 2
+    if args.research:
+        research_smoke(c)
+        return
+    assert c.call("kb_start", {})["pack"] == "engineering"
     if args.seed:
         observed = c.call("kb_observe_repositories", {"repositories": [REPO], "source": TICKET})
         assert observed["new"] == 1
