@@ -151,6 +151,11 @@ def main():
     required = {"kb_start", "kb_observe_repositories", "kb_commit", "kb_search", "kb_read"}
     assert required <= tools
     assert "delete_note" not in tools
+    # FastMCP major-version updates must retain the public MCP prompt contract.
+    prompts = {item["name"] for item in c.send("prompts/list")["prompts"]}
+    assert "engineering_workflow" in prompts
+    prompt = c.send("prompts/get", {"name": "engineering_workflow", "arguments": {"workflow": "investigate"}})
+    assert prompt["messages"] and prompt["messages"][0]["content"]["type"] == "text"
     assert c.call("kb_start", {})["schema"] == 2
     if args.research:
         research_smoke(c)
