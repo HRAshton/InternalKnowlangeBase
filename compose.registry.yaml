@@ -1,0 +1,23 @@
+services:
+  gateway:
+    image: "${KB_IMAGE:?Set KB_IMAGE to an approved release tag or digest}"
+    environment:
+      KB_TOKEN: "${KB_TOKEN:-}"
+      KB_DB_PATH: /data/context.sqlite3
+      KB_PACK: "${KB_PACK:-engineering}"
+      KB_PACK_DIR: "${KB_PACK_DIR:-}"
+      KB_ENABLE_UI: "${KB_ENABLE_UI:-false}"
+      KB_UI_TOKEN: "${KB_UI_TOKEN:-}"
+    expose: ["8080"]
+    ports: ["127.0.0.1:8765:8080"]
+    volumes: ["context-state:/data"]
+    networks: [frontend]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: ["/tmp"]
+volumes:
+  context-state:
+networks:
+  frontend:
