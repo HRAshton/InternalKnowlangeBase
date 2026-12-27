@@ -39,13 +39,30 @@ def _check_existing_layout(db, tables):
     if not fts or "using fts5" not in (fts[0] or "").lower():
         raise RuntimeError("Unrecognized search index")
 
+METRICS_COLUMNS={"day","tool","calls","errors","request_bytes","response_bytes",
+                 "elapsed_us","known_omitted","returned_items"}
+
+def _require_columns(db, table, expected):
+    if {r[1] for r in db.execute("PRAGMA table_info("+table+")")} != expected:
+        raise RuntimeError("Unrecognized "+table+" layout")
+
+def _backup(path,version):
+    source=Path(path).resolve(strict=True)
+    directory=source.parent/"migration-backups"
+    directory.mkdir(mode=0o700,exist_ok=True)
+    if directory.is_symlink() or not directory.is_dir() or directory.stat().st_mode & 0o077:
+        raise RuntimeError("Migration backup directory must be a private directory")
+    stamp=datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    target=directory/(source.name+".v"+str(version)+"."+stamp+"."+uuid4().hex+".sqlite3")
+    snapshot(source,target)
+    print("Pre-migration SQLite snapshot created: "+target.name,flush=True)
+
 def initialize_database(db, schema, pack, engineering, path):
     """Must run inside BEGIN IMMEDIATE; version/pack changes are atomic."""
     version=db.execute("PRAGMA user_version").fetchone()[0]
     if version not in (0,1,2,DB_SCHEMA_VERSION):
         raise RuntimeError("Unsupported database schema version "+str(version))
     tables={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
-    # Reject incompatible layouts before creating a snapshot.
     if tables:
         _check_existing_layout(db,tables)
         if version==0:
@@ -55,55 +72,33 @@ def initialize_database(db, schema, pack, engineering, path):
                 if kind not in engineering.entities or status not in engineering.entities[kind].statuses:
                     raise RuntimeError("Unrecognized unversioned record kind/status")
         else:
-            if "kb_metadata" not in tables:
-                raise RuntimeError("Database metadata missing")
+            _require_columns(db,"kb_metadata",{"key","value"})
             metadata=dict(db.execute("SELECT key,value FROM kb_metadata"))
             if metadata.get("pack_id")!=pack.id or metadata.get("storage_signature")!=pack.storage_signature:
                 raise RuntimeError("Database pack/schema mismatch")
-        if version<2 and "kb_tool_metrics" in tables:
-            raise RuntimeError("Unexpected metrics table")
-        if version<3 and "typed_links" in tables:
-            raise RuntimeError("Unexpected typed links table")
-    # BEGIN IMMEDIATE prevents another writer from modifying the source between
-    # the consistent snapshot (separate reader) and the migration. The backup
-    # is published before any DDL; failure aborts startup. Fresh DBs need none.
-    if version < DB_SCHEMA_VERSION and tables:
-        _check_existing_layout(db,tables)
-        source=Path(path).resolve(strict=True)
-        directory=source.parent/"migration-backups"
-        directory.mkdir(mode=0o700,exist_ok=True)
-        if directory.is_symlink() or not directory.is_dir() or directory.stat().st_mode & 0o077:
-            raise RuntimeError("Migration backup directory must be a private directory")
-        stamp=datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        snapshot(source,directory/(source.name+".v"+str(version)+"."+stamp+"."+uuid4().hex+".sqlite3"))
+        for introduced,table,columns in (
+            (2,"kb_tool_metrics",METRICS_COLUMNS),
+            (3,"typed_links",{"source","target","relation"}),
+        ):
+            if version<introduced:
+                if table in tables:
+                    raise RuntimeError("Unexpected "+table+" in older database")
+            else:
+                _require_columns(db,table,columns)
+        # BEGIN IMMEDIATE prevents writes between this consistent snapshot
+        # and the migration. Backup errors abort startup before any DDL.
+        if version<DB_SCHEMA_VERSION:
+            _backup(path,version)
+    elif version!=0:
+        raise RuntimeError("Versioned database has no tables")
+
     if version==0:
-        if tables:
-            _check_existing_layout(db,tables)
-            if "kb_metadata" in tables:
-                raise RuntimeError("Unversioned database has unexpected metadata")
-            if pack.id!=engineering.id or pack.storage_signature!=engineering.storage_signature:
-                raise RuntimeError("Existing unversioned database belongs to engineering; choose a new database for another pack")
-            # Check domain identities/statuses without changing any row.
-            for kind,status in db.execute("SELECT DISTINCT kind,status FROM records"):
-                if kind not in engineering.entities or status not in engineering.entities[kind].statuses:
-                    raise RuntimeError("Unrecognized unversioned record kind/status")
-        else:
+        if not tables:
             _execute_schema(db,schema)
         db.execute("CREATE TABLE kb_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         db.executemany("INSERT INTO kb_metadata VALUES (?,?)", [
             ("pack_id",pack.id),("storage_signature",pack.storage_signature)])
-        db.execute("PRAGMA user_version=1")
-    else:
-        _check_existing_layout(db,tables)
-        if "kb_metadata" not in tables:
-            raise RuntimeError("Database metadata missing")
-        metadata=dict(db.execute("SELECT key,value FROM kb_metadata"))
-        if metadata.get("pack_id")!=pack.id or metadata.get("storage_signature")!=pack.storage_signature:
-            raise RuntimeError("Database pack/schema mismatch; use the original pack or an explicit migration")
-
-    if version < 2:
-        if "kb_tool_metrics" in tables:
-            raise RuntimeError("Unexpected metrics table in older database")
+    if version<2:
         db.execute("""CREATE TABLE kb_tool_metrics (
             day TEXT NOT NULL, tool TEXT NOT NULL,
             calls INTEGER NOT NULL, errors INTEGER NOT NULL,
@@ -111,21 +106,10 @@ def initialize_database(db, schema, pack, engineering, path):
             elapsed_us INTEGER NOT NULL, known_omitted INTEGER NOT NULL,
             returned_items INTEGER NOT NULL,
             PRIMARY KEY(day,tool))""")
-        db.execute("PRAGMA user_version=2")
-    else:
-        columns={r[1] for r in db.execute("PRAGMA table_info(kb_tool_metrics)")}
-        if columns != {"day","tool","calls","errors","request_bytes","response_bytes",
-                       "elapsed_us","known_omitted","returned_items"}:
-            raise RuntimeError("Unrecognized metrics layout")
-
-    if version < 3:
-        if "typed_links" in tables:
-            raise RuntimeError("Unexpected typed links in older database")
+    if version<3:
         db.execute("""CREATE TABLE typed_links (
             source TEXT NOT NULL,target TEXT NOT NULL,relation TEXT NOT NULL,
             PRIMARY KEY(source,target,relation))""")
         db.execute("CREATE INDEX typed_links_target ON typed_links(target,source)")
-        db.execute("PRAGMA user_version=3")
-    else:
-        if {r[1] for r in db.execute("PRAGMA table_info(typed_links)")} != {"source","target","relation"}:
-            raise RuntimeError("Unrecognized typed links layout")
+    if version<DB_SCHEMA_VERSION:
+        db.execute("PRAGMA user_version="+str(DB_SCHEMA_VERSION))
